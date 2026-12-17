@@ -23,6 +23,7 @@ static int test(uint32_t x) {
 #include <stdlib.h>
 #ifdef VITA_TEST
 #include <psp2/audioout.h>
+unsigned int _newlib_heap_size_user = 16 * 1024 * 1024;
 #endif
 
 enum { COUNT=2535, FIRST_SOUND=2068, TOTAL=852037632 };
@@ -107,6 +108,28 @@ static int decode(const Byte *src,int channels,int16_t *out) {
     return 1;
 }
 
+// 2x interpolation. Keep the last 32 input frames across packet boundaries.
+// One phase is a delayed original, the other a Kaiser-windowed sinc at +0.5.
+typedef struct { int16_t ring[32][2]; unsigned next; } Filter;
+static void render(Filter *s,const int16_t *pcm,int ch,int16_t *out) {
+    static const int h[16]={-4,14,-32,63,-112,183,-286,428,
+        -622,885,-1246,1754,-2521,3833,-6746,20793};
+    for(int t=0;t<64;t++) {
+        unsigned n=s->next;
+        s->ring[n][0]=pcm[t*ch];
+        s->ring[n][1]=pcm[t*ch+ch-1];
+        n=s->next=(n+1)&31;
+        for(int c=0;c<2;c++) {
+            int64_t acc=0;
+            for(unsigned k=0;k<16;k++)
+                acc+=(int64_t)h[k]*(s->ring[(n+k)&31][c]+s->ring[(n+31-k)&31][c]);
+            // Gain 3/8 keeps even worst-case interpolation below full scale.
+            out[t*4+c]=s->ring[(n+15)&31][c]*3/8;
+            out[t*4+2+c]=(int16_t)(acc*3/262144);
+        }
+    }
+}
+
 #ifdef VITA_TEST
 static unsigned buttons(void) {
     SceCtrlData pad={0};
@@ -115,30 +138,48 @@ static unsigned buttons(void) {
 }
 static void play(int i,const Byte *b) {
     int ch=b[26], packet=36*ch;
-    unsigned left=le(b+48)/packet;
+    unsigned bytes=le(b+48), blocks=bytes/packet;
+    // Preload compressed data to isolate the audio loop from memory card stalls.
+    Byte *data=bytes<=12*1024*1024 ? malloc(bytes):NULL;
+    say("Buffering...\n");
+    if(!data || !readat(entries[i].pos+52,data,bytes)) {
+        free(data);
+        say("Cannot buffer track. Check memory and archive.\n");
+        sceKernelDelayThread(1500000);
+        return;
+    }
     int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
-    if(port<0) { say("Audio port unavailable\n"); sceKernelDelayThread(1500000); return; }
-    say("Playing   /   Circle stops playback\n");
+    if(port<0) { free(data); say("Audio port unavailable\n"); sceKernelDelayThread(1500000); return; }
+    say("Filtered 48 kHz   /   Circle stops playback\n");
+    Filter filter={0};
+    static int16_t buffers[2][2048] __attribute__((aligned(64)));
     int error=0;
-    if(fseek(archive,entries[i].pos+52,SEEK_SET)) error=1;
-    while(!error && left && !(buttons()&SCE_CTRL_CIRCLE)) {
-        Byte raw[576];
-        int16_t pcm[128], stereo[2048]={0};
-        unsigned count=left>8?8:left;
-        if(fread(raw,packet,count,archive)!=count) { error=1; break; }
-        for(unsigned j=0;j<count;j++) {
-            if(!decode(raw+j*packet,ch,pcm)) { error=1; break; }
-            for(int t=0;t<64;t++) for(int c=0;c<2;c++) {
-                int k=j*256+t*4+c;
-                stereo[k]=stereo[k+2]=pcm[t*ch+c%ch]/2;
-            }
+    for(unsigned base=0;base<=blocks;base+=8) {
+        int stop=!!(buttons()&SCE_CTRL_CIRCLE);
+        int16_t *out=buffers[(base/8)&1];
+        memset(out,0,sizeof buffers[0]);
+        for(unsigned j=0;j<8 && base+j<=blocks;j++) {
+            int16_t pcm[128]={0};
+            unsigned block=base+j;
+            if(block<blocks && !decode(data+block*packet,ch,pcm)) { error=1; break; }
+            render(&filter,pcm,ch,out+j*256);
         }
-        if(error || sceAudioOutOutput(port,stereo)<0) { error=1; break; }
-        left-=count;
+        // Short fades at start, natural end and user stop.
+        for(unsigned t=0;t<1024;t++) {
+            int pos=(int)(base*128+t)-32;
+            int remain=(int)(blocks*128)-pos;
+            int gain=pos<remain?pos:remain;
+            if(stop && gain>1023-(int)t) gain=1023-t;
+            if(gain<0) gain=0;
+            if(gain<240) for(int c=0;c<2;c++) out[2*t+c]=out[2*t+c]*gain/240;
+        }
+        if(error || sceAudioOutOutput(port,out)<0) { error=1; break; }
+        if(stop) break;
     }
     sceAudioOutOutput(port,NULL);
     sceAudioOutReleasePort(port);
-    if(error) { say("Audio read or output failed\n"); sceKernelDelayThread(1500000); }
+    free(data);
+    if(error) { say("Audio decode or output failed\n"); sceKernelDelayThread(1500000); }
 }
 #endif
 
@@ -146,7 +187,7 @@ int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.03\n");
+    say("RRR  /  Archive browser  0.04\n");
     volatile uint32_t x=UINT32_MAX;
     int ok=1;
     for(int i=0;i<4096;i++) { ok &= test(x); x=x*1664525u+1013904223u; }
@@ -160,12 +201,12 @@ int main(int argc,char **argv) {
     }
     Byte b[84];
 #ifdef VITA_TEST
-    int i=FIRST_SOUND,dirty=1;
+    int i=2168,dirty=1;
     unsigned previous=0,type=0;
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.03\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.04\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 functions passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
