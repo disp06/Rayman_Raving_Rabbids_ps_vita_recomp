@@ -1,13 +1,33 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.05 previews original textures and sound from the Steam archive. Gameplay is unavailable.**
+**0.06 previews 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.05.vpk with VitaShell over 0.04 (title ID RRRV00001).
+1. Install RRR-Test-0.06.vpk with VitaShell over 0.05 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. Press Cross on entry 168 to open the logo. Press Right to inspect the font.
+3. Launch RRR Recomp Test. The model viewer opens automatically. Press Circle to return to the archive and Cross on entry 171 to reopen it. Entry 168 still opens the logo.
+
+## Model viewer
+
+| Control | Action |
+| --- | --- |
+| Left stick | Orbit and tilt |
+| Right stick up/down | Zoom |
+| Left / Right | Cycle seven body meshes, including detail variants |
+| Square | Cycle four body textures |
+| Triangle | Toggle the temporary iris effect |
+| Cross | Reset camera |
+| Circle | Return to archive |
+
+The native C software renderer uses a 544 × 464 viewport inside the Vita display, perspective-correct UV interpolation and a depth buffer. The credits data in entry 171 contains separate body and eye meshes. Each supported body record has 22 bone records. The loader skips the weight lists and uses the stored pose. It does not evaluate skeletal animation. The seven offsets are specific to this Steam build.
+
+Texture choices from bank 185 are manual previews. The eye geometry is original. The blue iris effect is procedural. Unresolved costume materials on bodies 4, 5 and 7 and all of body 6 use matte shading. Some components can intersect. This viewer does not run the original game loop.
+
+Host tests exercised all seven bodies across four camera and texture settings with address and undefined behavior sanitizers. Vita testing of the model viewer is pending.
+
+## Archive controls
 
 | Control | Action |
 | --- | --- |
@@ -31,7 +51,7 @@ The viewer draws to the 960 × 544 framebuffer with aspect ratio preserved. A ch
 
 The Steam build scan found 28,702 indexed image records across 97 banks, including repeats. Two translated x86 instruction sequences at 0x7CB894 and 0x7CB8BB read block lengths. These are parts of a routine, so the startup count stays at nine complete functions. A native bounded LZO1X decoder handles compressed chunks up to 512,000 output bytes. The viewer limits expanded banks to 10 MiB. It skips unsupported records including true-color images.
 
-Host previews confirmed the logo, font and controller sheets. Vita display testing is pending. Investigation of bank 171 found Camera.gao and character object names. Mesh structure and scene transforms are still unverified.
+Host previews confirmed the logo, font and controller sheets. The 0.05 hardware test confirmed the logo texture. Full scene transforms are still unverified.
 
 ## Build and extract on Linux
 
@@ -49,7 +69,8 @@ For the host tools, generate lifted.h as above or run lift.py directly. Place Ra
 
 ```sh
 python3 lift.py "/path/to/Jade_enr.exe" > lifted.h
-cc -O2 main.c -o host
+cc -O2 main.c -lm -o host
+./host obj 1 body.obj
 ./host list
 ./host banks
 ./host 168 1 0 logo.ppm
@@ -57,13 +78,15 @@ cc -O2 main.c -o host
 ./host 16 world.wol
 ```
 
+OBJ export accepts body numbers 1 through 7 and writes vertices, UVs and grouped faces for the body and eyes. It omits textures, materials and animation.
+
 For PPM export use the archive entry, one-based image number, mode (0 through 7) and a new filename. Mode bits 1, 2 and 4 toggle nibble order, opacity and red/blue swap. Extraction refuses existing destinations. Audio exports retain Xbox ADPCM encoding. Other exports contain raw stored payloads including any padding. The two-argument extraction command preserves BIN compression.
 
 ## Implementation and tests
 
 The index starts at 0x44 with 8-byte offset/key pairs. The name records start at 0x1911C with an 88-byte stride. The reader decodes metadata with XOR 0x66CC98B3, checks increasing aligned offsets and bounds each selected payload against its successor. Entries 0 through 6 use placeholder labels because their metadata is incomplete. World previews show up to ten reference keys.
 
-Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. The 3D renderer, game logic and gameplay input remain unfinished.
+Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. Game logic, animated scenes and gameplay input remain unfinished.
 
 The host checked 2535 entries and decoded 5771338 blocks across 467 standalone 24 kHz sounds. Mono entry 2068 and stereo entry 2300 matched the first 64 frames of each FFmpeg-decoded block. 
 ## Audio changes in 0.04
