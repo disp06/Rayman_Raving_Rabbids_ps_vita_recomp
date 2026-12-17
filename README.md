@@ -1,13 +1,13 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.03 browses the Steam archive and previews sound. Gameplay is unavailable.**
+**0.04 browses the Steam archive and previews sound. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.03.vpk with VitaShell over 0.02 (title ID RRRV00001).
+1. Install RRR-Test-0.04.vpk with VitaShell over 0.03 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. The first selection is audio entry 2068. Press Cross to play. Start with low volume.
+3. Launch RRR Recomp Test. The first selection is audio entry 2168 (Mus_lancerbiere2.wam). Press Cross to play. Start with low volume.
 
 | Control | Action |
 | --- | --- |
@@ -53,4 +53,12 @@ The index starts at 0x44 with 8-byte offset/key pairs. The name records start at
 
 Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. The full engine, graphics, packed resource loading, game input and gameplay remain unfinished.
 
-The host checked 2535 entries and decoded 5771338 blocks across 467 standalone 24 kHz sounds. Mono entry 2068 and stereo entry 2300 matched the first 64 frames of each FFmpeg-decoded block. Vita output repeats each frame twice for 48 kHz stereo at half amplitude. The VPK passed ZIP checks. Version 0.03 awaits hardware testing.
+The host checked 2535 entries and decoded 5771338 blocks across 467 standalone 24 kHz sounds. Mono entry 2068 and stereo entry 2300 matched the first 64 frames of each FFmpeg-decoded block. 
+## Audio changes in 0.04
+
+Version 0.03 played audio on hardware, with reported roughness on entry 2168. This build opens on that entry for comparison. Square still selects 2068.
+
+- Preload the selected compressed track into a 16 MiB heap before playback. The 12 MiB track limit covers all 467 tested sounds. Buffering may briefly delay playback.
+- Convert 24 kHz to 48 kHz with a 32-tap Kaiser-windowed sinc interpolation phase and a delayed original phase. Filter history persists across packets.
+- Alternate output buffers, fade over 5 ms at the edges and reduce gain from 50% to 37.5%.
+- Host test on entry 2168 measured power above 13 kHz relative to power below 10.55 kHz at about -53 dB, compared with -18 dB for sample repetition. This measures a digital artifact. The cause of the reported distortion on the console remains unconfirmed.
