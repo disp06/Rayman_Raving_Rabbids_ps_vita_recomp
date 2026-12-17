@@ -184,11 +184,12 @@ static void play(int i,const Byte *b) {
 #endif
 
 #include "viewer.h"
+#include "mesh.h"
 int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.05\n");
+    say("RRR  /  Archive browser  0.06\n");
     volatile uint32_t x=UINT32_MAX;
     int ok=1;
     for(int i=0;i<4096;i++) { ok &= test(x); x=x*1664525u+1013904223u; }
@@ -202,12 +203,13 @@ int main(int argc,char **argv) {
     }
     Byte b[84];
 #ifdef VITA_TEST
-    int i=168,dirty=1;
-    unsigned previous=0,type=0;
+    int i=171,dirty=1;
+    model_view();
+    unsigned previous=buttons(),type=0;
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.05\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.06\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 functions passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
@@ -217,7 +219,7 @@ int main(int argc,char **argv) {
             if(type==2) say("Xbox ADPCM   24 kHz   %d ch   %u sec    X plays / Circle stops\n",
                b[26],le(b+48)/(36*b[26])*64/24000);
             else if(type) {
-                if(strstr(entries[i].name,".bin")) say("X  open indexed textures (where present)\n");
+                if(i==171) say("X  open 3D model viewer\n"); else if(strstr(entries[i].name,".bin")) say("X  open indexed textures (where present)\n");
                 say("Stored bytes %u\n",le(b));
                 if(strstr(entries[i].name,".wol")) {
                     say("World references (first 10)\n");
@@ -246,6 +248,7 @@ int main(int argc,char **argv) {
         else if(key&SCE_CTRL_TRIANGLE) i=16;
         else if(key&SCE_CTRL_SQUARE) i=FIRST_SOUND;
         else if(key&SCE_CTRL_SELECT) i=next_bank(i);
+        else if((key&SCE_CTRL_CROSS) && i==171) {model_view();previous=buttons();}
         else if((key&SCE_CTRL_CROSS) && type==2) play(i,b);
         else if((key&SCE_CTRL_CROSS) && strstr(entries[i].name,".bin")) view_bank(i);
         i=(i+COUNT)%COUNT;
@@ -253,6 +256,7 @@ int main(int argc,char **argv) {
     }
 #else
     // Host-only extraction writes to a caller-selected new file.
+    if(argc==4 && !strcmp(argv[1],"obj") && strlen(argv[2])==1) return export_model(argv[2][0]-'1',argv[3]);
     if(argc==2 && !strcmp(argv[1],"banks")) {
         int banks=0,total=0;
         for(int i=0;i<COUNT;i++) if(load_bank(i)) {
