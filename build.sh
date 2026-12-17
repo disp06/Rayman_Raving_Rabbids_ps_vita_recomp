@@ -6,5 +6,5 @@ python3 lift.py "$1" > lifted.h
 arm-vita-eabi-gcc -O2 -Wl,-q,-z,nocopyreloc -DVITA_TEST -I"$common" main.c "$common/debugScreen.c" -lSceDisplay_stub -lSceCtrl_stub -lSceAudio_stub -o test.elf
 vita-elf-create test.elf test.velf
 vita-make-fself test.velf eboot.bin
-vita-mksfoex -s TITLE_ID=RRRV00001 -s APP_VER=00.03 "RRR Recomp Test" param.sfo
-vita-pack-vpk -s param.sfo -b eboot.bin RRR-Test-0.03.vpk
+vita-mksfoex -s TITLE_ID=RRRV00001 -s APP_VER=00.04 "RRR Recomp Test" param.sfo
+vita-pack-vpk -s param.sfo -b eboot.bin RRR-Test-0.04.vpk
