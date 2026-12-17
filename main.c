@@ -183,11 +183,12 @@ static void play(int i,const Byte *b) {
 }
 #endif
 
+#include "viewer.h"
 int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.04\n");
+    say("RRR  /  Archive browser  0.05\n");
     volatile uint32_t x=UINT32_MAX;
     int ok=1;
     for(int i=0;i<4096;i++) { ok &= test(x); x=x*1664525u+1013904223u; }
@@ -201,12 +202,12 @@ int main(int argc,char **argv) {
     }
     Byte b[84];
 #ifdef VITA_TEST
-    int i=2168,dirty=1;
+    int i=168,dirty=1;
     unsigned previous=0,type=0;
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.04\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.05\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 functions passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
@@ -216,6 +217,7 @@ int main(int argc,char **argv) {
             if(type==2) say("Xbox ADPCM   24 kHz   %d ch   %u sec    X plays / Circle stops\n",
                b[26],le(b+48)/(36*b[26])*64/24000);
             else if(type) {
+                if(strstr(entries[i].name,".bin")) say("X  open indexed textures (where present)\n");
                 say("Stored bytes %u\n",le(b));
                 if(strstr(entries[i].name,".wol")) {
                     say("World references (first 10)\n");
@@ -227,7 +229,7 @@ int main(int argc,char **argv) {
                 }
             } else say("Invalid entry or read error\n");
             say("\nUp/Down  select     Left/Right  jump 10     L/R  jump 100\n");
-            say("Triangle  worlds    Square  audio    Select  first    START  exit\n");
+            say("Triangle  worlds    Square  audio    Select  next bank    START  exit\n");
             dirty=0;
         }
         sceKernelDelayThread(25000);
@@ -243,13 +245,42 @@ int main(int argc,char **argv) {
         else if(key&SCE_CTRL_LTRIGGER) i-=100;
         else if(key&SCE_CTRL_TRIANGLE) i=16;
         else if(key&SCE_CTRL_SQUARE) i=FIRST_SOUND;
-        else if(key&SCE_CTRL_SELECT) i=0;
+        else if(key&SCE_CTRL_SELECT) i=next_bank(i);
         else if((key&SCE_CTRL_CROSS) && type==2) play(i,b);
+        else if((key&SCE_CTRL_CROSS) && strstr(entries[i].name,".bin")) view_bank(i);
         i=(i+COUNT)%COUNT;
         dirty=1;
     }
 #else
     // Host-only extraction writes to a caller-selected new file.
+    if(argc==2 && !strcmp(argv[1],"banks")) {
+        int banks=0,total=0;
+        for(int i=0;i<COUNT;i++) if(load_bank(i)) {
+            printf("%d %d\n",i,ni);banks++;total+=ni;
+            free(bank);bank=NULL;
+        }
+        printf("%d banks, %d images\n",banks,total);
+        return 0;
+    }
+    if(argc==5) {
+        char *end;
+        long id=strtol(argv[1],&end,10);
+        if(!argv[1][0] || *end || id<0 || id>=COUNT || !load_bank(id)) return 9;
+        long j=strtol(argv[2],&end,10);
+        if(!argv[2][0] || *end || j<1 || j>ni) return 10;
+        Image im=images[j-1];
+        int mode=strtol(argv[3],&end,10);
+        if(*end || mode<0 || mode>7) return 11;
+        FILE *out=fopen(argv[4],"wbx");
+        if(!out) return 12;
+        fprintf(out,"P6\n%d %d\n255\n",im.w,im.h);
+        for(int y=0;y<im.h;y++) for(int x=0;x<im.w;x++) {
+            unsigned rgb=pixel(im,x,y,mode);
+            for(int c=0;c<3;c++) fputc((rgb>>(c*8))&255,out);
+        }
+        free(bank);
+        return fclose(out)!=0;
+    }
     if(argc==3) {
         char *end;
         long i=strtol(argv[1],&end,10);
