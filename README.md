@@ -1,13 +1,13 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.04 browses the Steam archive and previews sound. Gameplay is unavailable.**
+**0.05 previews original textures and sound from the Steam archive. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.04.vpk with VitaShell over 0.03 (title ID RRRV00001).
+1. Install RRR-Test-0.05.vpk with VitaShell over 0.04 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. The first selection is audio entry 2168 (Mus_lancerbiere2.wam). Press Cross to play. Start with low volume.
+3. Launch RRR Recomp Test. Press Cross on entry 168 to open the logo. Press Right to inspect the font.
 
 | Control | Action |
 | --- | --- |
@@ -16,12 +16,22 @@ The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 | L / R | Jump 100 |
 | Triangle | First world list |
 | Square | First sound |
-| Select | Entry 0 |
-| Cross | Play selected supported sound |
+| Select | Next known texture bank, wrapping to 168 |
+| Cross | Open a texture bank or play a sound |
 | Circle | Stop playback and return to browsing |
 | START | Exit while browsing |
 
 Press once per move. During audio playback only Circle is handled. If startup fails, check the path and file size. For an audio issue, include the entry number and whether playback stopped or sounded distorted.
+
+## Texture viewer
+
+Press Left or Right to browse and L or R to skip ten. Circle returns to the archive. Press Select there to advance to the next known bank and Cross to open it. Try 168, 185 and 700. Audio controls are unchanged.
+
+The viewer draws to the 960 × 544 framebuffer with aspect ratio preserved. A checkerboard shows transparency. The palette selection uses the closest compatible record by order. Some colors may be wrong. Use Up or Down to change palette, Cross to toggle alpha, Square to swap 4-bit pixel order and Triangle to swap red and blue. Changes are temporary.
+
+The Steam build scan found 28,702 indexed image records across 97 banks, including repeats. Two translated x86 instruction sequences at 0x7CB894 and 0x7CB8BB read block lengths. These are parts of a routine, so the startup count stays at nine complete functions. A native bounded LZO1X decoder handles compressed chunks up to 512,000 output bytes. The viewer limits expanded banks to 10 MiB. It skips unsupported records including true-color images.
+
+Host previews confirmed the logo, font and controller sheets. Vita display testing is pending. Investigation of bank 171 found Camera.gao and character object names. Mesh structure and scene transforms are still unverified.
 
 ## Build and extract on Linux
 
@@ -41,22 +51,24 @@ For the host tools, generate lifted.h as above or run lift.py directly. Place Ra
 python3 lift.py "/path/to/Jade_enr.exe" > lifted.h
 cc -O2 main.c -o host
 ./host list
+./host banks
+./host 168 1 0 logo.ppm
 ./host 2068 preview.wav
 ./host 16 world.wol
 ```
 
-Extraction refuses existing destinations. Audio exports retain Xbox ADPCM encoding. Other exports contain raw stored payloads including any padding. Packed BIN resources still require decompression.
+For PPM export use the archive entry, one-based image number, mode (0 through 7) and a new filename. Mode bits 1, 2 and 4 toggle nibble order, opacity and red/blue swap. Extraction refuses existing destinations. Audio exports retain Xbox ADPCM encoding. Other exports contain raw stored payloads including any padding. The two-argument extraction command preserves BIN compression.
 
 ## Implementation and tests
 
 The index starts at 0x44 with 8-byte offset/key pairs. The name records start at 0x1911C with an 88-byte stride. The reader decodes metadata with XOR 0x66CC98B3, checks increasing aligned offsets and bounds each selected payload against its successor. Entries 0 through 6 use placeholder labels because their metadata is incomplete. World previews show up to ten reference keys.
 
-Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. The full engine, graphics, packed resource loading, game input and gameplay remain unfinished.
+Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. The 3D renderer, game logic and gameplay input remain unfinished.
 
 The host checked 2535 entries and decoded 5771338 blocks across 467 standalone 24 kHz sounds. Mono entry 2068 and stereo entry 2300 matched the first 64 frames of each FFmpeg-decoded block. 
 ## Audio changes in 0.04
 
-Version 0.03 played audio on hardware, with reported roughness on entry 2168. This build opens on that entry for comparison. Square still selects 2068.
+Version 0.03 played audio on hardware, with reported roughness on entry 2168. The 0.04 hardware retest sounded good on that entry. Square still selects 2068.
 
 - Preload the selected compressed track into a 16 MiB heap before playback. The 12 MiB track limit covers all 467 tested sounds. Buffering may briefly delay playback.
 - Convert 24 kHz to 48 kHz with a 32-tap Kaiser-windowed sinc interpolation phase and a delayed original phase. Filter history persists across packets.
