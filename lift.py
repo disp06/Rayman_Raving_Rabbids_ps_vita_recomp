@@ -26,3 +26,16 @@ for off in (0x52c0,0x258a0,0x25a20,0x3a8010,0x3a8020,0x3ba6d0,0x3ba6e0,0x3ba6f0)
         else:
             sys.exit(f'Unsupported instruction at {p:x}')
     print('    return eax;\n}')
+
+# Specialize the byte-load loop at VA 0x428580 for terminated archive names.
+# mov eax,arg; lea edx,[eax+1]; mov cl,[eax]; inc eax; test cl,cl;
+# jne back; sub eax,edx; ret. Keep native pointers on 64-bit test hosts.
+loop = bytes.fromhex("8b442404 8d5001 8a08 40 84c9 75f9 2bc2 c3")
+if data[0x28580:0x28580+len(loop)] != loop:
+    sys.exit("Unexpected name length loop")
+print("""__attribute__((noinline)) static uint32_t fn_428580(const char *eax) {
+    const char *edx = eax + 1;
+    char cl;
+    do { cl = *eax++; } while (cl);
+    return (uint32_t)(eax - edx);
+}""")
