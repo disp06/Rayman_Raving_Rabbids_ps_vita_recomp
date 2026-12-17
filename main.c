@@ -35,7 +35,7 @@ int main(void) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Static translation test  0.01\n\n");
+    say("RRR  /  Static translation test  0.02\n\n");
     int ok=1;
     volatile uint32_t x=UINT32_MAX;
     for(int i=0;i<4096;i++) {
