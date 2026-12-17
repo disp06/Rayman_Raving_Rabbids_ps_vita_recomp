@@ -39,3 +39,22 @@ print("""__attribute__((noinline)) static uint32_t fn_428580(const char *eax) {
     do { cl = *eax++; } while (cl);
     return (uint32_t)(eax - edx);
 }""")
+
+# Specialize the two little-endian loads in the Jade block loop. Preserve
+# register operations, with EBX advancement handled by the caller.
+for offset in (0x3cb894, 0x3cb8bb):
+    block = bytes.fromhex("0fb633 33c9 8a6b01 8d4301 33d2 8a7002 83c304 0bf1 40 8a10 c1e210")
+    if data[offset:offset+len(block)] != block:
+        sys.exit("Unexpected block header code")
+    merge = data[offset+len(block):offset+len(block)+2]
+    if merge not in (b'\x0b\xd6', b'\x0b\xf2'):
+        sys.exit("Unexpected block size merge")
+    print(f"static inline uint32_t load_{offset+0x400000:x}(const unsigned char *ebx) {{")
+    print("""    uint32_t esi = ebx[0], ecx = (uint32_t)ebx[1] << 8;
+    const unsigned char *eax = ebx + 1;
+    uint32_t edx = (uint32_t)eax[2] << 8;
+    esi |= ecx;
+    eax++;
+    edx |= *eax;
+    edx <<= 16;""")
+    print("    return " + ("edx | esi" if merge[1] == 214 else "esi | edx") + ";\n}")
