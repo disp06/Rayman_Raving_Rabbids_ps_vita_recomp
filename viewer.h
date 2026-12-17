@@ -7,7 +7,7 @@ static Palette palettes[MAXT];
 static int ni,np;
 static Byte *bank;
 
-static int load_bank(int i) {
+static unsigned inflate_bank(int i) {
     ni=np=0;
     Byte head[84],packed_size[8];
     if(!inspect(i,head) || !strstr(entries[i].name,".bin")) return 0;
@@ -25,6 +25,13 @@ static int load_bank(int i) {
         else if(!unpack(tmp,z,bank+used,n)) goto bad;
         used+=n; pos+=z+8; left-=z+8;
     }
+    free(tmp);
+    return used;
+bad:
+    free(tmp);free(bank);bank=NULL;return 0;
+}
+static int load_bank(int i) {
+    unsigned used=inflate_bank(i);
     int phase=0;
     for(unsigned p=0;used-p>=4;) {
         unsigned n=le(bank+p); p+=4;
@@ -49,9 +56,9 @@ static int load_bank(int i) {
         images[ni++]=(Image){r+32,w,h,bits,best};
     }
     if(!ni) goto bad;
-    free(tmp);return ni;
+    return ni;
 bad:
-    free(tmp);free(bank);bank=NULL;return 0;
+    free(bank);bank=NULL;return 0;
 }
 static uint32_t pixel(Image im,int x,int y,int mode) {
     int k=(im.h-1-y)*im.w+x;
@@ -82,7 +89,7 @@ static void view_bank(int i) {
     unsigned prev=buttons();
     for(;;) {
         Image im=images[j];
-        say("\033[2J\033[1;1H\033[36mRRR   /   TEXTURES     0.05\033[0m    BIN %d    %d/%d    %dx%d    %dbpp    Palette %d\n",i,j+1,ni,im.w,im.h,im.bits,im.pal);
+        say("\033[2J\033[1;1H\033[36mRRR   /   TEXTURES     0.06\033[0m    BIN %d    %d/%d    %dx%d    %dbpp    Palette %d\n",i,j+1,ni,im.w,im.h,im.bits,im.pal);
         say("Left/Right  image   L/R  +/-10   Up/Down  palette   O  back\n");
         say("X  alpha    Square  nibble order    Triangle  red/blue    Mode %d\n",mode);
         SceDisplayFrameBuf fb={0};fb.size=sizeof(fb);
