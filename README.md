@@ -1,44 +1,56 @@
-# Rayman Raving Rabbids • PS Vita static recompilation experiment
+# Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.02 is a diagnostic build. It cannot start the game.** It runs eight small integer functions translated from the Steam PC executable and checks two files. No game assets are bundled.
+**0.03 browses the Steam archive and previews sound. Gameplay is unavailable.**
+The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
-## Test on Vita
+## Install
 
-1. Install RRR-Test-0.02.vpk with VitaShell. Title ID is RRRV00001.
-2. Create `ux0:data/rrr_data/` and copy the following files from your extracted Steam installation. Keep the names and subdirectory as shown.
+1. Install RRR-Test-0.03.vpk with VitaShell over 0.02 (title ID RRRV00001).
+2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
+3. Launch RRR Recomp Test. The first selection is audio entry 2068. Press Cross to play. Start with low volume.
 
-| Path relative to rrr_data | Bytes | Purpose |
-| --- | ---: | --- |
-| Rayman4.bf | 852037632 | Main archive check, expects BUG followed by a zero byte |
-| video/intro.bik | 6230056 | Optional movie check, expects BIK |
+| Control | Action |
+| --- | --- |
+| Up / Down | Previous / next entry |
+| Left / Right | Jump 10 |
+| L / R | Jump 100 |
+| Triangle | First world list |
+| Square | First sound |
+| Select | Entry 0 |
+| Cross | Play selected supported sound |
+| Circle | Stop playback and return to browsing |
+| START | Exit while browsing |
 
-3. Launch RRR Recomp Test. Expect PASS and an OK for each matching file. START exits. If a check fails, compare the exact path and size. Please include a screen photo and Vita model when reporting results.
+Press once per move. During audio playback only Circle is handled. If startup fails, check the path and file size. For an audio issue, include the entry number and whether playback stopped or sounded distorted.
 
-The arithmetic test runs even with no data. File checks only inspect size and signature. They cannot detect corruption elsewhere. No Windows DLLs, EXEs or DirectX installers are needed on the Vita. Retain the full PC installation for future work.
+## Build and extract on Linux
 
-## Build from your own copy
-
-Use Linux with Python 3.9+ and VitaSDK including its common debugScreen sample. Set VITASDK to the SDK root. Run from the repository root.
+Set VITASDK to a VitaSDK installation containing the common debugScreen sample. Run with Python 3.9+ from the repository root.
 
 ```sh
 sh build.sh "/path/to/Jade_enr.exe"
 ```
 
-The supported executable is 4567040 bytes with SHA-256
+The supported executable has SHA-256
 `409eaf7588a12c8ce96c69060b6f0c036a924e4e202efc8ee00425fd065550e9`.
-Other builds are rejected because the offsets are specific to this version.
-The script generates lifted.h locally and produces RRR-Test-0.02.vpk. Keep generated files and commercial data out of source control.
+The address map is specific to this build. Keep the relocation flags in build.sh. Omitting them caused 0.01 to crash in _init_vita_heap. Version 0.02 booted on hardware.
 
-## Scope and validation
+For the host tools, generate lifted.h as above or run lift.py directly. Place Rayman4.bf in the working directory.
 
-lift.py decodes selected x86 functions that load a single stack argument, apply unsigned arithmetic, shifts or masks and return EAX. VitaSDK compiles the generated C into native ARM code. The harness compares each result against a reference expression for 4096 inputs. It does not emulate the PC or test the original executable at runtime.
+```sh
+python3 lift.py "/path/to/Jade_enr.exe" > lifted.h
+cc -O2 main.c -o host
+./host list
+./host 2068 preview.wav
+./host 16 world.wol
+```
 
-For a host check after generation, run `cc -O2 main.c -o host && ./host` in a directory containing Rayman4.bf. Missing or mismatched main data gives a nonzero exit status. Host arithmetic checks passed, and the package passed ZIP integrity checks. Physical Vita testing is pending.
+Extraction refuses existing destinations. Audio exports retain Xbox ADPCM encoding. Other exports contain raw stored payloads including any padding. Packed BIN resources still require decompression.
 
-Remaining work includes translating control flow and memory access, implementing game initialization and Windows services, mapping Direct3D 9 rendering to Vita graphics, handling sound and controls, reading archive contents and decoding Bink video. The data requirements for gameplay remain undetermined.
+## Implementation and tests
 
-## Startup fix in 0.02
+The index starts at 0x44 with 8-byte offset/key pairs. The name records start at 0x1911C with an 88-byte stride. The reader decodes metadata with XOR 0x66CC98B3, checks increasing aligned offsets and bounds each selected payload against its successor. Entries 0 through 6 use placeholder labels because their metadata is incomplete. World previews show up to ten reference keys.
 
-Both hardware dumps from 0.01 stopped at module offset 0x1AC0 in _init_vita_heap before main. The code used a fixed address for _newlib_heap_memblock even though the Vita loaded the module at different addresses. The build now retains relocation records with -Wl,-q and uses -Wl,-z,nocopyreloc as in the VitaSDK toolchain. Keep these flags for future builds.
+Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. The full engine, graphics, packed resource loading, game input and gameplay remain unfinished.
 
-Install over 0.01 with the same title ID. Existing data files can stay in place. The first expected line ends in 0.02. If startup still fails, capture the new dump. Hardware confirmation is pending.
+The host checked 2535 entries and decoded 5771338 blocks across 467 standalone 24 kHz sounds. Mono entry 2068 and stereo entry 2300 matched the first 64 frames of each FFmpeg-decoded block. Vita output repeats each frame twice for 48 kHz stereo at half amplitude. The VPK passed ZIP checks. Version 0.03 awaits hardware testing.
