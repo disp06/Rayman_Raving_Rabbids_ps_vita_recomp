@@ -3,7 +3,11 @@ enum { MW=544,MH=464,MODELS=7 };
 typedef struct { float x,y,z; } Point;
 typedef struct { float u,v; } UV;
 typedef struct { unsigned short v[3],uv[3],group; } Face;
+typedef struct {unsigned short vertex,bone;float weight;} Influence;
 typedef struct {
+    Influence weights[2400];
+    Point pivot[23];
+    unsigned links;
     int nv,nu,nf,bones;
     Point v[1200];
     UV uv[1000];
@@ -20,13 +24,38 @@ static int parse_mesh(Mesh *m,const Byte *t,unsigned size) {
     unsigned n=le(t+12),colors=le(t+20),u=le(t+24),groups=le(t+28);
     if(!n || n>1200 || colors>n || !u || u>1000 || !groups || groups>3) return 0;
     m->nv=n;m->nu=u;m->nf=0;m->bones=word(t+42);
-    unsigned p=44;
+    unsigned p=44,seen=0;
+    float sums[1200]={0};
+    m->links=0;
+    if(m->bones!=22 && m->bones!=1) return 0;
     for(int j=0;j<m->bones;j++) {
         if(size-p<72) return 0;
         unsigned span=72+4*word(t+p+2);
         if(span>size-p) return 0;
+        unsigned bone=word(t+p),count=word(t+p+2);
+        if(bone>=23 || (seen&(1u<<bone)) || count>2400-m->links) return 0;
+        seen|=1u<<bone;
+        // Row-vector inverse bind: pivot = -translation * transpose(rotation).
+        float pivot[3]={0};
+        for(int k=0;k<3;k++) {
+            for(int l=0;l<3;l++)
+                pivot[k]-=real32(t+p+52+4*l)*real32(t+p+4+k*16+l*4);
+            if(!(fabsf(pivot[k])<4)) return 0;
+        }
+        m->pivot[bone]=(Point){pivot[0],pivot[1],pivot[2]};
+        for(unsigned k=0;k<count;k++) {
+            const Byte *link=t+p+72+4*k;
+            unsigned v=word(link);
+            uint32_t bits=(uint32_t)word(link+2)<<16;
+            float w; memcpy(&w,&bits,4);
+            if(v>=n || !(w>0 && w<=1)) return 0;
+            sums[v]+=w;
+            m->weights[m->links++]=(Influence){v,bone,w};
+        }
         p+=span;
     }
+    for(unsigned k=0;k<n;k++) if(sums[k]<.99f || sums[k]>1.01f) return 0;
+    for(unsigned k=0;k<m->links;k++) m->weights[k].weight/=sums[m->weights[k].vertex];
     if(size-p<12*n+4*colors+8*u+16*groups) return 0;
     for(unsigned j=0;j<n;j++,p+=12) {
         Point v={real32(t+p),real32(t+p+4),real32(t+p+8)};
@@ -69,6 +98,71 @@ static int load_models(void) {
     if(ni<170) {free(bank);bank=NULL;return 0;}
     return 1;
 }
+// World-space joint deltas about the rest pivots. Parent links and angles
+// are preview choreography, independent of Jade's animation clip format.
+typedef struct {float m[3][3];Point d;} Rigid;
+static Point transform(Rigid a,Point v) {
+    return (Point){
+        a.d.x+a.m[0][0]*v.x+a.m[0][1]*v.y+a.m[0][2]*v.z,
+        a.d.y+a.m[1][0]*v.x+a.m[1][1]*v.y+a.m[1][2]*v.z,
+        a.d.z+a.m[2][0]*v.x+a.m[2][1]*v.y+a.m[2][2]*v.z};
+}
+static Rigid bend(Rigid parent,Point p,int axis,float angle) {
+    Rigid out=parent;
+    int a=(axis+1)%3,b=(axis+2)%3;
+    float c=cosf(angle),s=sinf(angle);
+    for(int k=0;k<3;k++){
+        out.m[k][a]=parent.m[k][a]*c+parent.m[k][b]*s;
+        out.m[k][b]=parent.m[k][b]*c-parent.m[k][a]*s;
+    }
+    Point old=transform(parent,p),now=transform(out,p);
+    out.d.x+=old.x-now.x;out.d.y+=old.y-now.y;out.d.z+=old.z-now.z;
+    return out;
+}
+static Point posed[MODELS+1][1200];
+static int active_pose=-1;
+static void deform(int id,Rigid *joint) {
+    Mesh *m=&meshes[id];
+    Point *out=posed[id];
+    memset(out,0,m->nv*sizeof(Point));
+    for(unsigned j=0;j<m->links;j++) {
+        Influence w=m->weights[j];
+        Point v=transform(joint[id==MODELS?18:w.bone],m->v[w.vertex]);
+        out[w.vertex].x+=v.x*w.weight;
+        out[w.vertex].y+=v.y*w.weight;
+        out[w.vertex].z+=v.z*w.weight;
+    }
+}
+static void animate(int id,int mode,float time) {
+    active_pose=mode==3?-1:id;
+    if(active_pose<0) return;
+    Point *p=meshes[id].pivot;
+    Rigid root={.m={{1,0,0},{0,1,0},{0,0,1}}},joint[23];
+    float cycle=time*3.14159265f,breath=sinf(cycle);
+    float wave=mode==1?1.f:0.f;
+    float hop=mode==2?fabsf(sinf(cycle)):0;
+    root.d.z=.28f*hop;
+    for(int j=0;j<23;j++) joint[j]=root;
+    joint[4]=bend(root,p[4],1,.045f*breath);
+    joint[17]=bend(joint[4],p[17],0,.055f*breath-.18f*hop);
+    joint[18]=bend(joint[17],p[18],2,.20f*sinf(cycle*.5f));
+    for(int side=0;side<2;side++) {
+        int arm=5+side*6,ear=19+side*2;
+        float sign=side?-1:1;
+        joint[ear]=bend(joint[18],p[ear],1,sign*(.16f*breath+.21f*hop));
+        joint[ear+1]=bend(joint[ear],p[ear+1],0,.23f*sinf(cycle-.8f));
+        joint[arm]=joint[17];
+        float raise=(side?0:wave*1.14f)+hop*.85f+.07f*breath;
+        joint[arm+1]=bend(joint[arm],p[arm+1],1,-sign*raise);
+        float elbow=side?0:wave*(.67f+.34f*sinf(3*cycle));
+        joint[arm+2]=bend(joint[arm+1],p[arm+2],1,-sign*elbow);
+        for(int j=3;j<6;j++) joint[arm+j]=joint[arm+2];
+        joint[side+1]=bend(root,p[side+1],0,.38f*hop);
+    }
+    deform(id,joint);
+    deform(MODELS,joint);
+}
+
 static uint32_t frame[MH][MW];
 static float depth[MH][MW];
 static Point projected[1200];
@@ -93,6 +187,7 @@ static inline float smaller(float a,float b) {return a<b?a:b;}
 static inline float larger(float a,float b) {return a>b?a:b;}
 static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip) {
     Mesh *m=&meshes[id];
+    const Point *verts=(active_pose>=0 && (id==active_pose || id==MODELS))?posed[id]:m->v;
     int width=(MW+scale-1)/scale,height=(MH+scale-1)/scale;
     if(id!=MODELS) cache_skin(skin);
     if(id!=MODELS) for(int y=0;y<height;y++) {
@@ -102,7 +197,7 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
     }
     float ca=cosf(yaw),sa=sinf(yaw),cb=cosf(pitch),sb=sinf(pitch);
     for(int i=0;i<m->nv;i++) {
-        Point v=m->v[i];v.z-=.38f;
+        Point v=verts[i];v.z-=.38f;
         float x=v.x*ca-v.y*sa,d=v.x*sa+v.y*ca;
         float z=v.z*cb-d*sb,dist=4+d*cb+v.z*sb;
         float inv=1.f/larger(1,dist);
@@ -131,7 +226,7 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
         int matte=id==5 || ((id==3 || id==4) && tri.group!=1) || (id==6 && tri.group==1);
         unsigned paint=0;
         if(matte) {
-            Point A=m->v[tri.v[0]],B=m->v[tri.v[1]],C=m->v[tri.v[2]];
+            Point A=verts[tri.v[0]],B=verts[tri.v[1]],C=verts[tri.v[2]];
             float l=B.x-A.x,h=B.y-A.y,d=B.z-A.z;
             float e=C.x-A.x,fv=C.y-A.y,g=C.z-A.z;
             float nx=h*g-d*fv,ny=d*e-l*g,nz=l*fv-h*e;
@@ -197,6 +292,9 @@ static void model_view(void) {
     unsigned prev=buttons();
     int id=0,skin=0,dirty=1,label=1,fast=1;
     unsigned last=sceKernelGetProcessTimeLow(),window=last,frames=0;
+    const char *names[]={"Idle","Wave","Hop","Rest"};
+    int mode=0,paused=0;
+    float clock_s=0;
     int was_moving=0,level=2,slow=0,quick=0;
     cached=-1;scale=1;
     float yaw=.18f,pitch=0,zoom=1000;
@@ -210,11 +308,14 @@ static void model_view(void) {
         if(key&SCE_CTRL_SQUARE) skin=(skin+1)%4;
         if(key&SCE_CTRL_TRIANGLE) iris=!iris;
         if(key&SCE_CTRL_CROSS) {yaw=pitch=0;zoom=1000;}
+        if(key&SCE_CTRL_RTRIGGER) {mode=(mode+1)%4;clock_s=0;paused=0;}
+        if(key&SCE_CTRL_LTRIGGER) paused=!paused;
         if(key) dirty=label=1;
         float dx=axis(pad.lx),dy=axis(pad.ly),dz=axis(pad.ry);
         if(key&SCE_CTRL_SELECT) fast=!fast;
         unsigned now=sceKernelGetProcessTimeLow();
-        int moving=dx || dy || dz;
+        int playing=!paused && mode!=3;
+        int moving=dx || dy || dz || playing;
         if(!was_moving || (key&SCE_CTRL_SELECT)) {
             level=zoom>1350?3:2;
             slow=quick=0;
@@ -229,21 +330,23 @@ static void model_view(void) {
         if(moving) {
             if(!was_moving) {window=now;frames=0;dt=1.f/60;}
 
+            if(playing) {clock_s+=dt;if(clock_s>=4) clock_s-=4;}
             yaw+=dx*2.7f*dt;
             pitch=smaller(1.5f,larger(-1.5f,pitch+dy*2.2f*dt));
             zoom=smaller(1850,larger(520,zoom-1200*dz*dt));
             dirty=1;
         }
         if(label) {
-            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.08\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
+            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.09\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
                 id+1,meshes[id].nf,skin+1,iris?"preview":"off");
-            say("Left stick  orbit   Right stick  zoom   X  reset   Left/Right  mesh\n");
-            say("Square  skin   Triangle  iris   Circle  archive    Select  %s\n",fast?"Adaptive":"Full");
+            say("Sticks orbit/zoom   X reset   Left/Right mesh   L pause   R motion\n");
+            say("Square skin  Triangle iris  O archive  Select %s  %s %s\n",fast?"Adaptive":"Full",names[mode],paused?"paused":"");
             label=0;
         }
         if(dirty) {
             unsigned begin=sceKernelGetProcessTimeLow();
-            draw_mesh(id,yaw,pitch,zoom,skins[skin],1);
+            animate(id,mode,clock_s);
+            draw_mesh(id,yaw,pitch,mode==2?zoom*.80f:zoom,skins[skin],1);
             unsigned cost=sceKernelGetProcessTimeLow()-begin;
             if(fast && moving) {
                 slow=cost>28000?slow+1:0;
