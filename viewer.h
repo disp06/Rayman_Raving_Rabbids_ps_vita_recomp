@@ -89,7 +89,7 @@ static void view_bank(int i) {
     unsigned prev=buttons();
     for(;;) {
         Image im=images[j];
-        say("\033[2J\033[1;1H\033[36mRRR   /   TEXTURES     0.07\033[0m    BIN %d    %d/%d    %dx%d    %dbpp    Palette %d\n",i,j+1,ni,im.w,im.h,im.bits,im.pal);
+        say("\033[2J\033[1;1H\033[36mRRR   /   TEXTURES     0.08\033[0m    BIN %d    %d/%d    %dx%d    %dbpp    Palette %d\n",i,j+1,ni,im.w,im.h,im.bits,im.pal);
         say("Left/Right  image   L/R  +/-10   Up/Down  palette   O  back\n");
         say("X  alpha    Square  nibble order    Triangle  red/blue    Mode %d\n",mode);
         SceDisplayFrameBuf fb={0};fb.size=sizeof(fb);
