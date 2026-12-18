@@ -93,7 +93,7 @@ static inline float smaller(float a,float b) {return a<b?a:b;}
 static inline float larger(float a,float b) {return a>b?a:b;}
 static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip) {
     Mesh *m=&meshes[id];
-    int width=MW/scale,height=MH/scale;
+    int width=(MW+scale-1)/scale,height=(MH+scale-1)/scale;
     if(id!=MODELS) cache_skin(skin);
     if(id!=MODELS) for(int y=0;y<height;y++) {
         memset(depth[y],0,width*sizeof(float));
@@ -114,9 +114,17 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
         UV s=m->uv[tri.uv[0]],t=m->uv[tri.uv[1]],r=m->uv[tri.uv[2]];
         float bx=b.x-a.x,by=b.y-a.y,cx=c.x-a.x,cy=c.y-a.y;
         float area=bx*cy-cx*by;
-        if((scale==2 && id<3 && area>0) || fabsf(area)<.001f) continue;
-        int x0=bound(smaller(a.x,smaller(b.x,c.x)),width-1),x1=bound(larger(a.x,larger(b.x,c.x)),width-1);
-        int y0=bound(smaller(a.y,smaller(b.y,c.y)),height-1),y1=bound(larger(a.y,larger(b.y,c.y)),height-1);
+        if((scale>1 && id<3 && area>0) || fabsf(area)<.001f) continue;
+        // Sort edges for half-open scanlines through pixel centers.
+        Point top=a,mid=b,bot=c;
+        if(top.y>mid.y) {Point tmp=top;top=mid;mid=tmp;}
+        if(mid.y>bot.y) {Point tmp=bot;bot=mid;mid=tmp;}
+        if(top.y>mid.y) {Point tmp=top;top=mid;mid=tmp;}
+        int y0=bound((int)(top.y+.5f),height),y1=bound((int)(bot.y+.5f),height);
+        if(y0>=y1) continue;
+        float slope=(bot.x-top.x)/(bot.y-top.y);
+        float upper=mid.y>top.y?(mid.x-top.x)/(mid.y-top.y):0;
+        float lower=bot.y>mid.y?(bot.x-mid.x)/(bot.y-mid.y):0;
         float inv=1.f/area;
         Image im=images[skin];
         // Unresolved costume materials use a two-sided matte preview.
@@ -131,17 +139,28 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
             unsigned tone=65+(unsigned)(light*145);
             paint=0xff000000u|(tone<<16)|((tone*4/5)<<8)|(tone*3/5);
         }
-        for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
-            float dx=x+.5f-a.x,dy=y+.5f-a.y;
-            float j=(dx*cy-dy*cx)*inv,k=(dy*bx-dx*by)*inv,i=1-j-k;
-            if(i<0 || j<0 || k<0) continue;
-            i*=a.z;j*=b.z;k*=c.z;
-            float q=i+j+k;
+        // Interpolate reciprocal depth and UV/depth along the covered span.
+        float dj=cy*inv,dk=-by*inv;
+        float dq=dj*(b.z-a.z)+dk*(c.z-a.z);
+        float au=s.u*a.z,av=s.v*a.z;
+        float bu=t.u*b.z-au,cu=r.u*c.z-au,bv=t.v*b.z-av,cv=r.v*c.z-av;
+        float dux=dj*bu+dk*cu,dvx=dj*bv+dk*cv;
+        for(int y=y0;y<y1;y++) {
+            float fy=y+.5f;
+            float left=top.x+(fy-top.y)*slope;
+            float right=fy<=mid.y?top.x+(fy-top.y)*upper:mid.x+(fy-mid.y)*lower;
+            int x0=bound((int)(smaller(left,right)+.5f),width);
+            int x1=bound((int)(larger(left,right)+.5f),width);
+            if(x0>=x1) continue;
+            float dx=x0+.5f-a.x,dy=fy-a.y;
+            float j=(dx*cy-dy*cx)*inv,k=(dy*bx-dx*by)*inv;
+            float q=a.z+j*(b.z-a.z)+k*(c.z-a.z);
+            float su=au+j*bu+k*cu,sv=av+j*bv+k*cv;
+            for(int x=x0;x<x1;x++,q+=dq,su+=dux,sv+=dvx) {
             if(q<=depth[y][x]) continue;
             if(matte) {frame[y][x]=paint;depth[y][x]=q;continue;}
             float reciprocal=1.f/q;
-            float u=wrap_uv((s.u*i+t.u*j+r.u*k)*reciprocal);
-            float v=wrap_uv((s.v*i+t.v*j+r.v*k)*reciprocal);
+            float u=wrap_uv(su*reciprocal),v=wrap_uv(sv*reciprocal);
             int tx=bound(u*im.w,im.w-1),ty=bound(v*im.h,im.h-1);
             if(flip) ty=im.h-1-ty;
             frame[y][x]=cached==skin?texels[ty*im.w+tx]:pixel(im,tx,ty,2);
@@ -152,6 +171,7 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
                 if((du+.28f)*(du+.28f)+(dv+.32f)*(dv+.32f)<.035f) frame[y][x]=0xffffffff;
             }
             depth[y][x]=q;
+            }
         }
     }
     if(id!=MODELS) draw_mesh(MODELS,yaw,pitch,zoom,skin,flip);
@@ -177,7 +197,7 @@ static void model_view(void) {
     unsigned prev=buttons();
     int id=0,skin=0,dirty=1,label=1,fast=1;
     unsigned last=sceKernelGetProcessTimeLow(),window=last,frames=0;
-    int was_moving=0;
+    int was_moving=0,level=2,slow=0,quick=0;
     cached=-1;scale=1;
     float yaw=.18f,pitch=0,zoom=1000;
     for(;;) {
@@ -195,9 +215,14 @@ static void model_view(void) {
         if(key&SCE_CTRL_SELECT) fast=!fast;
         unsigned now=sceKernelGetProcessTimeLow();
         int moving=dx || dy || dz;
-        int target=(fast && moving)?2:1;
+        if(!was_moving || (key&SCE_CTRL_SELECT)) {
+            level=zoom>1350?3:2;
+            slow=quick=0;
+        }
+        if(zoom>1450 && level<3) level=3;
+        int target=(fast && moving)?level:1;
         if(target!=scale || key&SCE_CTRL_SELECT) {
-            scale=target; dirty=1; was_moving=0;
+            scale=target; dirty=1; if(key&SCE_CTRL_SELECT) was_moving=0;
         }
         float dt=smaller((now-last)*.000001f,.10f);
         last=now;
@@ -210,24 +235,38 @@ static void model_view(void) {
             dirty=1;
         }
         if(label) {
-            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.07\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
+            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.08\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
                 id+1,meshes[id].nf,skin+1,iris?"preview":"off");
             say("Left stick  orbit   Right stick  zoom   X  reset   Left/Right  mesh\n");
             say("Square  skin   Triangle  iris   Circle  archive    Select  %s\n",fast?"Adaptive":"Full");
             label=0;
         }
         if(dirty) {
+            unsigned begin=sceKernelGetProcessTimeLow();
             draw_mesh(id,yaw,pitch,zoom,skins[skin],1);
+            unsigned cost=sceKernelGetProcessTimeLow()-begin;
+            if(fast && moving) {
+                slow=cost>28000?slow+1:0;
+                quick=cost<12000?quick+1:0;
+                if(slow>=2 && level<4) {level++;slow=quick=0;}
+                if(quick>=12 && level>(zoom>1350?3:2)) {level--;slow=quick=0;}
+            }
             sceDisplayWaitVblankStart();
             uint32_t *dst=(uint32_t*)fb.base+68*fb.pitch+(960-MW)/2;
             if(scale==1) {
                 for(int y=0;y<MH;y++) memcpy(dst+y*fb.pitch,frame[y],MW*4);
             } else {
-                static uint32_t line[MW];
-                for(int y=0;y<MH/2;y++) {
-                    for(int x=0;x<MW/2;x++) line[2*x]=line[2*x+1]=frame[y][x];
-                    memcpy(dst+2*y*fb.pitch,line,sizeof line);
-                    memcpy(dst+(2*y+1)*fb.pitch,line,sizeof line);
+                static uint32_t line[MW+3];
+                for(int y=0;y*scale<MH;y++) {
+                    int k=0;
+                    for(int x=0;k<MW;x++) {
+                        uint32_t v=frame[y][x];
+                        line[k++]=v;line[k++]=v;
+                        if(scale>=3) line[k++]=v;
+                        if(scale==4) line[k++]=v;
+                    }
+                    for(int row=y*scale;row<(y+1)*scale && row<MH;row++)
+                        memcpy(dst+row*fb.pitch,line,MW*4);
                 }
             }
             if(moving) {
@@ -235,7 +274,7 @@ static void model_view(void) {
                 frames++;
                 if(elapsed>=500000) {
                     unsigned rate=(frames*10000000u+elapsed/2)/elapsed;
-                    say("\033[4;1HMotion %u.%u FPS    %dx%d       ",rate/10,rate%10,MW/scale,MH/scale);
+                    say("\033[4;1HMotion %u.%u FPS    %dx%d       ",rate/10,rate%10,(MW+scale-1)/scale,(MH+scale-1)/scale);
                     window=end;frames=0;
                 }
             }
