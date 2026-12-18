@@ -1,13 +1,28 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.11 adds Dance Floor, a playable native Vita rhythm game.** The PC campaign and original minigame logic are still unavailable.
+**0.12 opens a first-person walkthrough of two meshes from GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.11.vpk with VitaShell over 0.10 (title ID RRRV00001).
+1. Install RRR-Test-0.12.vpk with VitaShell over 0.11 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. Dance Floor opens first. Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## Cell walkthrough
+
+Use the left stick to walk and strafe, and the right stick to look around. Cross resets the camera. SELECT toggles the controls and FPS display. Circle opens the song list. To return to the cell, relaunch or press Cross on archive entry 1001.
+
+The loader matches the first eleven world references of entry 1001 against the first record of bank 1002. It reads two static meshes at zero-based record indices 2896 and 2903 and their following RLI color records. Together these contain 1,026 vertices and 1,836 triangles. Vertex offsets are specific to this Steam archive. The renderer clips triangles at the near plane and uses flat colors derived from vertex lighting at 240 × 136.
+
+The camera uses native floor height sampling and approximate wall checks at torso height. The starting point and alignment are inferred. Some edges may allow clipping. Textures, props, original collision, actors, scripts, doors and progression are still missing. This is a partial scene test. No additional PC functions were translated for this build.
+
+After generating lifted.h and placing Rayman4.bf in the working directory, run the host test to check 32 camera angles, wall detection and bounded movement. It writes a PPM preview to standard output.
+
+```sh
+cc -O2 cell_test.c -lm -o cell_test
+./cell_test > cell.ppm
+```
 
 ## Dance Floor
 
