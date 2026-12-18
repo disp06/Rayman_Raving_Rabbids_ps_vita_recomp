@@ -29,7 +29,15 @@ int main(void){
     assert(!show_actor);
     int walls=0;
     for(int y=-50;y<90;y++)for(int x=-70;x<38;x++)walls+=blocked(x*.1f,y*.1f,.6f);
-    assert(walls>0);
+    assert(walls>0 && links_used>0 && links_used<32767);
+    int saved_links=links_used;
+    for(int i=0;i<4096;i++){
+        float x=(i%64)*.25f-8,y=(i/64)*.25f-6,z=.5f+(i%13)*.08f;
+        int fast=blocked(x,y,z);
+        links_used=32767;
+        assert(fast==blocked(x,y,z));
+        links_used=saved_links;
+    }
     for(int i=0;i<64;i++){
         textured=i<32;
         w.yaw=i*.19635f;
