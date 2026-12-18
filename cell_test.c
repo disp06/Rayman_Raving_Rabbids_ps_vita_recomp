@@ -10,6 +10,23 @@ int main(void){
     Walker w={-1,-3,0,0,0};
     assert(ground(w.x,w.y,&w.z));
     assert(!blocked(w.x,w.y,w.z+1));
+    assert(actor_ready && actor.n==1198 && actor.f==2300);
+    Walker start={-1,-1,0,0,0};
+    assert(ground(start.x,start.y,&start.z));
+    for(int i=0;i<64;i++){
+        show_actor=1;
+        start.yaw=i*.09817477f;
+        Walker camera=follow_player(start);
+        if(!i)assert(show_actor && camera.y<start.y-2);
+        pose_player(start,start.yaw*2,i*.25f,1);
+        draw_cell(camera);
+        for(int j=0;j<actor.n;j++)assert(isfinite(actor.v[j].z));
+    }
+    Walker edge={-1,-5.3f,0,0,0};
+    assert(ground(edge.x,edge.y,&edge.z));
+    show_actor=1;
+    follow_player(edge);
+    assert(!show_actor);
     int walls=0;
     for(int y=-50;y<90;y++)for(int x=-70;x<38;x++)walls+=blocked(x*.1f,y*.1f,.6f);
     assert(walls>0);
