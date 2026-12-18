@@ -1,17 +1,32 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.08 previews 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
+**0.09 previews animated 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.08.vpk with VitaShell over 0.07 (title ID RRRV00001).
+1. Install RRR-Test-0.09.vpk with VitaShell over 0.08 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The model viewer opens automatically. Press Circle to return to the archive and Cross on entry 171 to reopen it. Entry 168 still opens the logo.
 
-## Performance in 0.08
+## Skeletal motion in 0.09
 
-Adaptive mode starts enabled. During motion it uses 272 × 232 at ordinary zoom and 182 × 155 for close-ups. Two consecutive renders above 28 ms reduce detail by one step, down to 136 × 116. Twelve consecutive renders under 12 ms allow a step back up within the zoom limit. Releasing both sticks restores 544 × 464. Models 1–3 skip back-facing triangles in adaptive motion. Fine edges may look softer while moving.
+The viewer opens in Idle. R cycles Idle, Wave, Hop and Rest. L freezes the current pose or resumes motion. Pause with the sticks centered to inspect full detail. Hop uses a wider camera framing. Adaptive remains the default.
+
+These previews use procedural motion curves and inferred parent links. Original animation clips and gameplay are still unavailable. Some costume pieces may intersect. The viewer reads vertex indices, truncated floating-point weights and inverse bind transforms from the archive. It normalizes the weights, blends joint transforms and attaches the separate eye mesh to the head.
+
+To run the host regression after generating lifted.h, place Rayman4.bf in the working directory and run the following commands.
+
+```sh
+cc -O2 pose_test.c -lm -o pose_test
+./pose_test
+```
+
+The test samples 64 times per mode per body and checks 112 rendered views across all four resolutions. Hardware performance with animation is pending.
+
+## Performance
+
+Adaptive mode starts enabled. During motion it uses 272 × 232 at ordinary zoom and 182 × 155 for close-ups. Two consecutive renders above 28 ms reduce detail by one step, down to 136 × 116. Twelve consecutive renders under 12 ms allow a step back up within the zoom limit. Pausing motion and releasing both sticks restores 544 × 464. Models 1–3 skip back-facing triangles in adaptive motion. Fine edges may look softer while moving.
 
 Select toggles Full mode, which stays at 544 × 464. Hold the left stick for at least one second to compare FPS at the same zoom. The readout shows the last motion average and the internal resolution at the end of that interval.
 
@@ -22,6 +37,8 @@ The scanline renderer interpolates reciprocal depth and texture coordinates acro
 | Control | Action |
 | --- | --- |
 | Select | Switch adaptive and full resolution |
+| R | Next motion |
+| L | Pause or resume |
 | Left stick | Orbit and tilt |
 | Right stick up/down | Zoom |
 | Left / Right | Cycle seven body meshes, including detail variants |
@@ -30,7 +47,7 @@ The scanline renderer interpolates reciprocal depth and texture coordinates acro
 | Cross | Reset camera |
 | Circle | Return to archive |
 
-The native C software renderer uses a 544 × 464 viewport inside the Vita display, perspective-correct UV interpolation and a depth buffer. The credits data in entry 171 contains separate body and eye meshes. Each supported body record has 22 bone records. The loader skips the weight lists and uses the stored pose. It does not evaluate skeletal animation. The seven offsets are specific to this Steam build.
+The native C software renderer uses a 544 × 464 viewport inside the Vita display, perspective-correct UV interpolation and a depth buffer. The credits data in entry 171 contains separate body and eye meshes. Each supported body record has 22 bone records. Rest bypasses deformation to show the stored pose. The seven offsets are specific to this Steam build.
 
 Texture choices from bank 185 are manual previews. The eye geometry is original. The blue iris effect is procedural. Unresolved costume materials on bodies 4, 5 and 7 and all of body 6 use matte shading. Some components can intersect. This viewer does not run the original game loop.
 
