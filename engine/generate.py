@@ -1,4 +1,4 @@
-"""Generate bounded 32-bit x86 leaf routines for the supported Steam PE."""
+"""Generate bounded 32-bit x86 integer routines for the supported Steam PE."""
 import collections
 import hashlib
 import json
@@ -12,7 +12,7 @@ BASE, START, END = 0x400000, 0x401000, 0x7fb7f5
 REG = ("eax","ecx","edx","ebx","esp","ebp","esi","edi")
 
 def leaf(data, va):
-    """Emit straight-line register and memory effects. Flags are never consumed."""
+    """Fuse flag producers with adjacent supported conditional branches."""
     p = va - BASE
     lines = []
     def take(n, signed=False):
@@ -26,14 +26,41 @@ def leaf(data, va):
         return "0x%xu" % (take(n,signed)&0xffffffff)
     def reg(i):
         return "g->r[%d]" % i
-    for _ in range(24):
+    labels, jumps, deps = {},set(),set()
+    def condition(expr,right="0u"):
+        op=take(1)
+        if op==15:
+            op=take(1)-16
+            delta=take(4,True)
+        else:
+            delta=take(1,True)
+        if op not in (0x72,0x73,0x74,0x75,0x76,0x77,0x7c,0x7d,0x7e,0x7f): raise ValueError("unsupported condition")
+        target=p+delta
+        if target<va-BASE: raise ValueError("external branch")
+        jumps.add(target)
+        rel={2:"<",3:">=",4:"==",5:"!=",6:"<=",7:">",12:"<",13:">=",14:"<=",15:">"}[op&15]
+        bias="0x80000000u" if op>=124 else "0u"
+        lines.append(f"if((({expr})^{bias}){rel}(({right})^{bias}))goto L{target:x};")
+    for _ in range(64):
+        labels[p]=len(lines)
         op = take(1)
+        if op==0xe8:
+            rel=take(4,True)
+            target=BASE+p+rel
+            deps.add(target)
+            lines.append("if(!nested(g,0x%x,0x%x))return;"%(target,BASE+p))
+            continue
         if op in (0xc3,0xc2):
             pop = take(2) if op==0xc2 else 0
             if not lines:
                 raise ValueError("empty return")
             lines.extend(["g->ip=rd(g,g->r[4],4);", "g->r[4]+=%du;" % (4+pop)])
-            return lines,p+BASE
+            lines.append("return;")
+            if jumps and max(jumps)>=p: continue
+            if jumps-labels.keys(): raise ValueError("unaligned branch")
+            for target in sorted(jumps,reverse=True):
+                lines.insert(labels[target],"L%x: if(g->fault || !g->fuel){g->fault=1;return;}g->fuel--;"%target)
+            return lines,p+BASE,deps,len(jumps)
         if op in (0xa1,0xa3):
             addr=imm(4)
             lines.append("g->r[0]=rd(g,%s,4);"%addr if op==0xa1 else "wr(g,%s,g->r[0]);"%addr)
@@ -56,7 +83,7 @@ def leaf(data, va):
             continue
         if op==15:
             op=0xf00+take(1)
-        if op not in (0x8b,0x89,0x8d,0xc7,0x83,0x81,0xc1,0x33,0x31,0x03,0x2b,0x23,0x0b,0xfb6,0xfb7):
+        if op not in (0x85,0x84,0x39,0x3b,0x8a,0x8b,0x89,0x8d,0xc7,0x83,0x81,0xc1,0x33,0x31,0x03,0x2b,0x23,0x0b,0xfb6,0xfb7):
             raise ValueError("opcode %x"%op)
         modrm=take(1)
         m,r,b=modrm>>6,(modrm>>3)&7,modrm&7
@@ -72,7 +99,18 @@ def leaf(data, va):
             if m:
                 addr+="+"+imm(1 if m==1 else 4,True)
             src="rd(g,%s,%d)"%(addr,{0xfb6:1,0xfb7:2}.get(op,4))
-        if op in (0x89,0xc7):
+        if op in (0x85,0x39,0x3b):
+            if op==0x85: condition(dst+"&"+src)
+            elif op==0x39: condition(src,dst)
+            else: condition(dst,src)
+        elif op==0x84 and m==3 and b<4 and r<4:
+            condition("((%s&%s&255u)<<24)"%(dst,src))
+        elif op==0x8a and m!=3 and r<4:
+            lines.append("%s=(%s&0xffffff00u)|rd(g,%s,1);"%(dst,dst,addr))
+        elif op in (0x84,0x8a):raise ValueError("byte form")
+        elif op in (0x83,0x81) and r==7:
+            condition(src,imm(1 if op==0x83 else 4,True))
+        elif op in (0x89,0xc7):
             if op==0xc7 and r:
                 raise ValueError("invalid store")
             value=dst if op==0x89 else imm(4)
@@ -122,17 +160,25 @@ def main(exe,out):
     reject=collections.Counter()
     rows=[]
     with (out/"guest.inc").open("w") as f:
+        ready={}
         for va in sorted(calls):
-            try: lines,end=leaf(data,va)
+            try: lines,end,deps,branches=leaf(data,va)
             except ValueError as exc:
                 reject[str(exc)]+=1
                 continue
+            ready[va]=(lines,end,deps,branches)
+        while True:
+            missing=[v for v,x in ready.items() if x[2]-ready.keys()]
+            if not missing: break
+            for v in missing: del ready[v]
+            reject["untranslated callee"]+=len(missing)
+        for va,(lines,end,deps,branches) in ready.items():
             rows.append((va,end,calls[va]))
             print("static void g%x(Guest *g){"%va,*lines,"}",sep="\n",file=f)
         print("static const Target targets[]={",file=f)
         for va,_,_ in rows: print("{0x%x,g%x},"%(va,va),file=f)
         print("};",file=f)
-    report=dict(sha256=SHA,direct_sites=direct,indirect_sites=indirect,
+    report=dict(branching=sum(bool(x[3]) for x in ready.values()),calling=sum(bool(x[2]) for x in ready.values()),sha256=SHA,direct_sites=direct,indirect_sites=indirect,
         outside_text=outside,candidates=len(calls),emitted=len(rows),
         sites_to_emitted=sum(x[2] for x in rows),rejected=dict(reject.most_common()))
     print(json.dumps(report,indent=2))
