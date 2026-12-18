@@ -1,13 +1,21 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.18 runs a JADE translation diagnostic before the existing third-person test.** The PC campaign and original minigame logic are still unavailable.
+**0.19 adds a custom eight-song Vita tour in the cell.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.18.vpk with VitaShell over 0.17 (title ID RRRV00001).
+1. Install RRR-Test-0.19.vpk with VitaShell over 0.18 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. Wait for 2528 archive names PASS, then press Cross to open the cell. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+3. Launch RRR Recomp Test. Startup checks run automatically. The cell opens with flat shading. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## 0.19 Vita tour
+
+Follow the cyan player marker to the gold checkpoint on the map. Press Cross there or START anywhere to open the current song. Cross begins and Circle returns to the cell. Hit L and R as notes reach the rings. START pauses during a song. Circle while paused abandons that attempt. Score 70% to advance. Cross retries a failed stage. After eight clears the final screen shows the sum of stage percentages out of 800.
+
+Completed stages resume from `ux0:data/rrr_data/tour-v1.sav`. After finishing, START in the cell starts a new tour. Clearing its first stage replaces the previous tour save. Free play keeps its own records. Square toggles room textures for the current visit. The song preview uses the existing dancer graphics. This native mode connects the existing cell and rhythm tests. It does not execute the PC story or unlock the original minigames.
+
+Run `cc -O2 tour_test.c -lm -o tour_test && ./tour_test` after generating both headers with the archive in the working directory.
 
 ## 0.18 static recompilation branch
 
@@ -42,7 +50,7 @@ The runtime models eight integer registers, synthetic stack and low memory and u
 
 Startup checks seven arithmetic results across 4,096 inputs each, stores, invalid addresses, name lengths 0 through 64 and a two-node lookup through 0x41c9f0 → 0x704040 → 0x705b50. A deliberately circular list must stop at the budget. The newly generated loop at 0x428580 runs during indexing on 2,528 real names alongside the legacy specialization and native strlen. This exercises the new translator on real data while the archive parser remains native.
 
-Expected host results are 365 emitted, 184 synthetic returns, 181 unresolved and PASS. On Vita the diagnostic waits for Cross after archive validation. The 0.17 tester saw 29 FPS in PAR TEX THIRD. No renderer changes are intended here.
+Expected host results are 365 emitted, 184 synthetic returns, 181 unresolved and PASS. Only 0.18 waits for Cross after archive validation. The 0.17 tester saw 29 FPS in PAR TEX THIRD. No renderer changes are intended here.
 
 ## 0.16 parallel rendering test
 
