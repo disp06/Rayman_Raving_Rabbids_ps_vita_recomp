@@ -1,7 +1,23 @@
 // Steam GLADIATOR_CACHOT. Offsets below are local to the two static mesh records.
 enum { CW=240, CH=136 };
-typedef struct {Point v[904];unsigned rgb[904];unsigned short tri[1650][3];int n,f;} RoomPart;
-static RoomPart room[2];
+typedef struct {Point v[904];unsigned rgb[904];unsigned short tri[1650][3];UV tex[1650][3];Byte mat[1650];int n,f;} RoomPart;
+static RoomPart room[5];
+static int textured,part_count,have_tiles;
+static Byte tiles[4][128][128];
+// Provisional material choices. Use index contrast until palette links are known.
+static int cache_tiles(void){
+    if(load_bank(1016)<264){free(bank);bank=NULL;return 0;}
+    int ids[]={224,225,263,246};
+    for(int j=0;j<4;j++){
+        Image im=images[ids[j]];
+        for(int y=0;y<128;y++)for(int x=0;x<128;x++){
+            int k=(im.h-1-y*im.h/128)*im.w+x*im.w/128;
+            int value=im.bits==8?im.pixels[k]:17*((im.pixels[k/2]>>(4*(k&1)))&15);
+            tiles[j][y][x]=155+value*3/8;
+        }
+    }
+    free(bank);bank=NULL;return 1;
+}
 static int read_part(RoomPart *m,const Byte *t,unsigned len,unsigned p,int n,int nf){
     if(len<p+12*n || le(t)!=1 || le(t+4)!=0xc0de2002 || le(t+12)!=n ||
        le(t+20) || le(t+24)>4096 || le(t+28)>64 || le(t+len-4)!=0xc0de2009)return 0;
@@ -11,6 +27,8 @@ static int read_part(RoomPart *m,const Byte *t,unsigned len,unsigned p,int n,int
     for(unsigned j=0;j<g;j++){
         unsigned span=le(t+q+16*j);
         if(span>nf-total)return 0;
+        unsigned slot=le(t+q+16*j+4);
+        memset(m->mat+total,slot==16?0:slot==20?1:slot==30?3:2,span);
         total+=span;
     }
     const Byte *light=t+len+4;
@@ -26,31 +44,88 @@ static int read_part(RoomPart *m,const Byte *t,unsigned len,unsigned p,int n,int
         unsigned k=word(t+q+2*j);
         if(k>=n)return 0;
         m->tri[i][j]=k;
+        unsigned ix=word(t+q+6+2*j);
+        if(ix>=le(t+24))return 0;
+        UV v={real32(t+p+8*ix),real32(t+p+8*ix+4)};
+        if(!(fabsf(v.u)<64 && fabsf(v.v)<64))return 0;
+        m->tex[i][j]=v;
     }
     return 1;
 }
+typedef struct {float x,y,z,yaw,pitch;} Walker;
+static Walker shots[3];
+static int shot_count;
+typedef struct {float left,right,bottom,top;} Bounds;
+static Bounds walls[5][1650];
+static void wall_bounds(void){
+    for(int j=1;j<part_count;j++){
+        RoomPart *m=room+j;
+        for(int i=0;i<m->f;i++){
+            unsigned short *f=m->tri[i];
+            Point a=m->v[f[0]],b=m->v[f[1]],c=m->v[f[2]];
+            walls[j][i]=(Bounds){smaller(a.x,smaller(b.x,c.x))-.21f,larger(a.x,larger(b.x,c.x))+.21f,
+                smaller(a.y,smaller(b.y,c.y))-.21f,larger(a.y,larger(b.y,c.y))+.21f};
+        }
+    }
+}
 static int load_cell(void){
+    shot_count=0;
     Byte h[84],refs[88];
     if(entries[1001].key!=0xdb001435 || entries[1002].key!=0xff001435 ||
        !inspect(1001,h) || le(h)<88 || !readat(entries[1001].pos+4,refs,88))return 0;
     unsigned used=inflate_bank(1002),p=0;
-    int ok=0;
-    for(int i=0;i<=2903;i++){
+    const int objects[]={2683,2686,2687,2689,2690};
+    const int models[]={2896,2903,2906,2909,2912};
+    const int verts[]={123,903,20,121,36},faces[]={191,1645,21,196,39};
+    float matrix[5][16]={0};
+    int loaded=0;
+    for(int i=0;i<=3618;i++){
         if(used-p<4)break;
         unsigned len=le(bank+p);p+=4;
         if(len>used-p)break;
         if(!i && (len!=88 || memcmp(refs,bank+p,88)))break;
-        if(i==2896 || i==2903){
-            int part=i==2903,n=part?903:123;
+        for(int j=0;j<5;j++)if(i==objects[j]){
+            if(len<86 || memcmp(bank+p,".gao",4))goto finish;
+            for(int k=0;k<16;k++){
+                matrix[j][k]=real32(bank+p+22+4*k);
+                if(!(fabsf(matrix[j][k])<100))goto finish;
+            }
+        }
+        if(i==3174 || i==3527 || i==3618){
+            if(len<86 || memcmp(bank+p,".gao",4))break;
+            float pos[3]={0},dir[3]={0};
+            for(int h=0;h<3;h++)for(int l=0;l<3;l++){
+                float b=matrix[1][4*h+l];
+                pos[h]+=(real32(bank+p+70+4*l)-matrix[1][12+l])*b;
+                dir[h]+=real32(bank+p+38+4*l)*b;
+            }
+            if(fabsf(pos[0])<50 && fabsf(pos[1])<50 && fabsf(pos[2])<50 &&
+               fabsf(dir[0])<1.01f && fabsf(dir[1])<1.01f && fabsf(dir[2])<=1)
+                shots[shot_count++]=(Walker){pos[0],pos[1],pos[2]-1.6f,atan2f(dir[0],dir[1]),asinf(dir[2])};
+        }
+        if(loaded<5 && i==models[loaded]){
+            int j=loaded,n=verts[j];
             if(used-p-len<12+n*4 || le(bank+p+len)!=8+n*4 ||
-               !read_part(room+part,bank+p,len,part?11108:1612,n,part?1645:191))break;
-            if(part)ok=1;
+               !read_part(room+j,bank+p,len,j==0?1612:j==1?11108:40,n,faces[j]))break;
+            // Row-vector local transform followed by inverse orthogonal shell basis.
+            if(j>=2)for(int k=0;k<n;k++){
+                Point a=room[j].v[k];float world[3],local[3]={0};
+                float *o=matrix[j],*base=matrix[1];
+                for(int h=0;h<3;h++)
+                    world[h]=a.x*o[h]+a.y*o[4+h]+a.z*o[8+h]+o[12+h]-base[12+h];
+                for(int h=0;h<3;h++)for(int l=0;l<3;l++)local[h]+=world[l]*base[4*h+l];
+                if(!(fabsf(local[0])<64 && fabsf(local[1])<64 && fabsf(local[2])<64))goto finish;
+                room[j].v[k]=(Point){local[0],local[1],local[2]};
+            }
+            loaded++;
         }
         p+=len;
     }
-    free(bank);bank=NULL;return ok;
+finish:
+    free(bank);bank=NULL;
+    part_count=loaded;wall_bounds();have_tiles=textured=loaded>=2 && cache_tiles();
+    return loaded>=2;
 }
-typedef struct {float x,y,z,yaw,pitch;} Walker;
 static int ground(float x,float y,float *z){
     RoomPart *m=room;
     for(int i=0;i<m->f;i++){
@@ -69,8 +144,12 @@ static int ground(float x,float y,float *z){
 }
 // Intersect the shell with a horizontal plane at torso height.
 static int blocked(float x,float y,float z){
-    RoomPart *m=room+1;
+    for(int part=1;part<part_count;part++){
+    if(part==2 || part==4)continue;
+    RoomPart *m=room+part;
     for(int i=0;i<m->f;i++){
+        Bounds bnd=walls[part][i];
+        if(x<bnd.left || x>bnd.right || y<bnd.bottom || y>bnd.top)continue;
         unsigned short *f=m->tri[i];
         Point cut[2];int count=0;
         for(int j=0;j<3;j++){
@@ -86,6 +165,7 @@ static int blocked(float x,float y,float z){
         u-=t*dx;v-=t*dy;
         if(u*u+v*v<.04f)return 1;
     }
+    }
     return 0;
 }
 static void walk_to(Walker *w,float x,float y){
@@ -97,7 +177,7 @@ static void walk_to(Walker *w,float x,float y){
 }
 static float cell_depth[CH][CW];
 static unsigned cell_pixel[CH][CW];
-static void fill_tri(Point a,Point b,Point c,unsigned color){
+static void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int mat){
     Point v[]={a,b,c};
     for(int i=0;i<3;i++){
         v[i].z=1/v[i].z;
@@ -109,19 +189,31 @@ static void fill_tri(Point a,Point b,Point c,unsigned color){
     if(fabsf(d)<.0001f)return;
     int x0=bound(smaller(a.x,smaller(b.x,c.x)),CW),x1=bound(larger(a.x,larger(b.x,c.x))+1,CW);
     int y0=bound(smaller(a.y,smaller(b.y,c.y)),CH),y1=bound(larger(a.y,larger(b.y,c.y))+1,CH);
+    float inv=1/d;
+    float ua=uv[0].u*a.z,ub=uv[1].u*b.z-ua,uc=uv[2].u*c.z-ua;
+    float va=uv[0].v*a.z,vb=uv[1].v*b.z-va,vc=uv[2].v*c.z-va;
     for(int y=y0;y<y1;y++){
-        float u=((x0-a.x)*ey-(y-a.y)*ex)/d,v=((y-a.y)*dx-(x0-a.x)*dy)/d;
-        for(int x=x0;x<x1;x++,u+=ey/d,v-=dy/d){
+        float u=((x0-a.x)*ey-(y-a.y)*ex)*inv,v=((y-a.y)*dx-(x0-a.x)*dy)*inv;
+        for(int x=x0;x<x1;x++,u+=ey*inv,v-=dy*inv){
             if(u<-.00001f || v<-.00001f || u+v>1.00001f)continue;
             float z=a.z+u*(b.z-a.z)+v*(c.z-a.z);
-            if(z>cell_depth[y][x]){cell_depth[y][x]=z;cell_pixel[y][x]=color;}
+            if(z>cell_depth[y][x]){cell_depth[y][x]=z;unsigned col=color;
+                if(textured){
+                    float scale_uv=128.f/z;
+                    int tx=(int)((ua+u*ub+v*uc)*scale_uv+8192)&127;
+                    int ty=(int)((va+u*vb+v*vc)*scale_uv+8192)&127;
+                    unsigned light=tiles[mat][ty][tx];
+                    col=0xff000000|((((color&0xff00ff)*light)>>8)&0xff00ff)|
+                        ((((color&0xff00)*light)>>8)&0xff00);
+                }
+                cell_pixel[y][x]=col;}
         }
     }
 }
 static void draw_cell(Walker w){
     memset(cell_depth,0,sizeof cell_depth);
     float s=sinf(w.yaw),c=cosf(w.yaw),sp=sinf(w.pitch),cp=cosf(w.pitch);
-    for(int j=0;j<2;j++){
+    for(int j=0;j<part_count;j++){
         RoomPart *m=room+j;
         static Point view[904];
         for(int i=0;i<m->n;i++){
@@ -131,12 +223,14 @@ static void draw_cell(Walker w){
         }
         for(int i=0;i<m->f;i++){
             unsigned short *f=m->tri[i];
-            Point poly[4];int k=0;
+            Point poly[4];UV uv[4];int k=0;
             for(int h=0;h<3;h++){
                 Point a=view[f[h]],b=view[f[(h+1)%3]];
-                if(a.z>=.08f)poly[k++]=a;
+                UV ta=m->tex[i][h],tb=m->tex[i][(h+1)%3];
+                if(a.z>=.08f){uv[k]=ta;poly[k++]=a;}
                 if((a.z>=.08f)!=(b.z>=.08f)){
                     float t=(.08f-a.z)/(b.z-a.z);
+                    uv[k]=(UV){ta.u+t*(tb.u-ta.u),ta.v+t*(tb.v-ta.v)};
                     poly[k++]=(Point){a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),.08f};
                 }
             }
@@ -147,8 +241,8 @@ static void draw_cell(Walker w){
                 for(int h=0;h<3;h++)sum+=(m->rgb[f[h]]>>ch)&255;
                 color|=bound(10+sum/2,255)<<ch;
             }
-            fill_tri(poly[0],poly[1],poly[2],color);
-            if(k==4)fill_tri(poly[0],poly[2],poly[3],color);
+            fill_tri(poly[0],poly[1],poly[2],color,uv,m->mat[i]);
+            if(k==4)fill_tri(poly[0],poly[2],poly[3],color,(UV[]){uv[0],uv[2],uv[3]},m->mat[i]);
         }
     }
     for(int y=0;y<CH;y++)for(int x=0;x<CW;x++){
@@ -168,17 +262,20 @@ static void cell_view(void){
     Walker w=start;
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     unsigned prev=buttons(),last=sceKernelGetProcessTimeLow(),window=last;
-    int hud=1,frames=0,fps=0;
+    int shot=-1,hud=1,frames=0,fps=0;
     for(;;){
         SceCtrlData pad={0};
         if(sceCtrlPeekBufferPositive(0,&pad,1)<=0){sceKernelDelayThread(10000);continue;}
         unsigned key=pad.buttons&~prev;prev=pad.buttons;
         if(key&SCE_CTRL_CIRCLE)break;
+        if((key&SCE_CTRL_SQUARE) && have_tiles)textured=!textured;
         if(key&SCE_CTRL_SELECT)hud=!hud;
-        if(key&SCE_CTRL_CROSS)w=start;
+        if(key&SCE_CTRL_TRIANGLE)shot=shot+1>=shot_count?-1:shot+1;
+        if(key&SCE_CTRL_CROSS){w=start;shot=-1;}
         unsigned now=sceKernelGetProcessTimeLow();
         float dt=smaller(.05f,(now-last)*.000001f);last=now;
         if(now-window>=1000000){fps=frames*1000000u/(now-window);frames=0;window=now;}
+        if(shot<0){
         w.yaw+=axis(pad.rx)*dt*2.4f;
         w.pitch=smaller(1.45f,larger(-1.45f,w.pitch-axis(pad.ry)*dt*1.9f));
         float dx=axis(pad.lx),dy=-axis(pad.ly);
@@ -187,13 +284,14 @@ static void cell_view(void){
             walk_to(&w,w.x+step*(dx*c+dy*s),w.y);
             walk_to(&w,w.x,w.y+step*(dy*c-dx*s));
         }
-        draw_cell(w);
+        }
+        draw_cell(shot<0?w:shots[shot]);
         if(hud){
             char label[80];
-            snprintf(label,sizeof label,"GLADIATOR CACHOT   /   0.12   /   %d FPS",fps);
+            snprintf(label,sizeof label,"GLADIATOR CACHOT   /   0.13   /   %d FPS   /   %s   /   %d PARTS",fps,textured?"TEX":"FLAT",part_count);
             box(0,0,DW,16,INK);caption(-1,4,1,ICE,label);
             box(0,256,DW,16,INK);
-            caption(-1,260,1,WHITE,"LEFT MOVE   RIGHT LOOK   X RESET   SELECT HUD   O MENU");
+            caption(-1,260,1,WHITE,"L MOVE  R LOOK  X RESET  SQUARE TEX  TRIANGLE CAM  SELECT HUD  O MENU");
         }
         present(&fb);frames++;
     }
