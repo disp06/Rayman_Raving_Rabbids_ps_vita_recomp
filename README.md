@@ -1,13 +1,33 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.10 previews animated 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
+**0.11 adds Dance Floor, a playable native Vita rhythm game.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.10.vpk with VitaShell over 0.09 (title ID RRRV00001).
+1. Install RRR-Test-0.11.vpk with VitaShell over 0.10 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. The model viewer opens automatically. Press Circle to return to the archive and Cross on entry 171 to reopen it. Entry 168 still opens the logo.
+3. Launch RRR Recomp Test. Dance Floor opens first. Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## Dance Floor
+
+Eight songs use cue times from the Steam audio files. The dancer uses archive meshes, textures and motion tracks. The lane patterns, scoring and menus are new Vita code. Music runs on a separate thread and the playfield follows the submitted audio sample count.
+
+- Up and Down select a track. Square switches Normal and Hard. Cross starts. START exits from this list.
+- Hit cyan notes with L or D-pad Left and pink notes with R or Cross as they reach the rings. Gold notes on Hard need both sides together.
+- Within 75 ms earns 100 points. Within 155 ms earns 60. A wrong side or missed note breaks the combo. Earn 70% of possible points to clear.
+- START pauses or resumes. Circle while paused returns to the list. At results press Cross to retry or Circle for the list.
+- Left and Right on the list adjust timing by 10 ms up to ±150 ms. Positive values delay the targets relative to the music. This adjustment lasts until exit.
+- Best whole percentages are saved per song and difficulty in `ux0:data/rrr_data/dance-v1.sav`.
+
+After generating lifted.h, run these checks with Rayman4.bf in the working directory.
+
+```sh
+cc -O2 dance_test.c -lm -o dance_test
+./dance_test
+```
+
+Host checks decoded all eight tracks and tested 3,136 notes across 16 charts, including replay resets, timing windows and misses. On Vita, check sync at the beginning and end of a song, pause and resume, then relaunch to verify the best score. Hardware performance for Dance Floor is pending.
 
 ## Archive animation preview in 0.10
 
@@ -15,7 +35,7 @@ The viewer opens on BF 271. R cycles credits records 271, 275, 288, 291 and 294 
 
 Each selected record supplies 13 rotation tracks and one pelvis translation track. The reader validates key counts, durations and ranges. It reconstructs a positive quaternion scalar, interpolates the shortest arc with normalized linear blending and linearly interpolates pelvis motion. The renderer combines the upper-body rotations with the mesh bind transforms and applies the normalized skin weights.
 
-This is a partial reconstruction. The hierarchy, track assignments and vertical offset are inferred. Feet follow the pelvis, ears follow the head and fingers follow the hands. Some costume pieces may intersect. The four earlier modes remain procedural or static. Collision checks and gameplay are unavailable. The executable references ZDE tests and foot ZDM data, but the loader has no verified collision shape mapping.
+This is a partial reconstruction. The hierarchy, track assignments and vertical offset are inferred. Feet follow the pelvis, ears follow the head and fingers follow the hands. Some costume pieces may intersect. The four earlier modes remain procedural or static. The viewer has no collision checks. The executable references ZDE tests and foot ZDM data, but the loader has no verified collision shape mapping.
 
 To run the host regression after generating lifted.h, place Rayman4.bf in the working directory and run the following commands.
 
@@ -24,7 +44,7 @@ cc -O2 pose_test.c -lm -o pose_test
 ./pose_test
 ```
 
-The test samples 64 times per mode per body and checks 252 rendered views across all four resolutions. Hardware performance with animation is pending.
+The test samples 64 times per mode per body and checks 252 rendered views across all four resolutions. 
 
 ## Performance
 
@@ -32,7 +52,7 @@ Adaptive mode starts enabled. During motion it uses 272 × 232 at ordinary zoom 
 
 Select toggles Full mode, which stays at 544 × 464. Hold the left stick for at least one second to compare FPS at the same zoom. The readout shows the last motion average and the internal resolution at the end of that interval.
 
-The scanline renderer interpolates reciprocal depth and texture coordinates across covered pixels. In 28 full-detail host comparisons with 0.07, at most three pixels per frame changed. Host tests exercised all seven bodies at all four resolutions. The 0.10 build awaits hardware testing.
+The scanline renderer interpolates reciprocal depth and texture coordinates across covered pixels. In 28 full-detail host comparisons with 0.07, at most three pixels per frame changed. Host tests exercised all seven bodies at all four resolutions. The 0.10 hardware tester reported 60 FPS in Adaptive and 30 FPS in Full without zoom.
 
 ## Model viewer
 
@@ -69,7 +89,7 @@ Host tests exercised all seven bodies across four camera and texture settings wi
 | Select | Next known texture bank, wrapping to 168 |
 | Cross | Open a texture bank or play a sound |
 | Circle | Stop playback and return to browsing |
-| START | Exit while browsing |
+| START | Return to Dance Floor |
 
 Press once per move. During audio playback only Circle is handled. If startup fails, check the path and file size. For an audio issue, include the entry number and whether playback stopped or sounded distorted.
 
@@ -116,7 +136,7 @@ For PPM export use the archive entry, one-based image number, mode (0 through 7)
 
 The index starts at 0x44 with 8-byte offset/key pairs. The name records start at 0x1911C with an 88-byte stride. The reader decodes metadata with XOR 0x66CC98B3, checks increasing aligned offsets and bounds each selected payload against its successor. Entries 0 through 6 use placeholder labels because their metadata is incomplete. World previews show up to ten reference keys.
 
-Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. Game logic, animated scenes and gameplay input remain unfinished.
+Eight translated arithmetic routines run on 4096 inputs each. The new translation of the byte loop at 0x428580 checks the lengths of 2528 terminated names. Archive parsing, the text interface and audio are native C. Original PC gameplay and scene handling remain unfinished.
 
 The host checked 2535 entries and decoded 5771338 blocks across 467 standalone 24 kHz sounds. Mono entry 2068 and stereo entry 2300 matched the first 64 frames of each FFmpeg-decoded block. 
 ## Audio changes in 0.04
