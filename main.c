@@ -185,11 +185,12 @@ static void play(int i,const Byte *b) {
 
 #include "viewer.h"
 #include "mesh.h"
+#include "dance.h"
 int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.10\n");
+    say("RRR  /  Archive browser  0.11\n");
     volatile uint32_t x=UINT32_MAX;
     int ok=1;
     for(int i=0;i<4096;i++) { ok &= test(x); x=x*1664525u+1013904223u; }
@@ -204,12 +205,12 @@ int main(int argc,char **argv) {
     Byte b[84];
 #ifdef VITA_TEST
     int i=171,dirty=1;
-    model_view();
+    if(!dance_menu()) {fclose(archive);return 0;}
     unsigned previous=buttons(),type=0;
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.10\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.11\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 functions passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
@@ -231,14 +232,14 @@ int main(int argc,char **argv) {
                 }
             } else say("Invalid entry or read error\n");
             say("\nUp/Down  select     Left/Right  jump 10     L/R  jump 100\n");
-            say("Triangle  worlds    Square  audio    Select  next bank    START  exit\n");
+            say("Triangle  worlds    Square  audio    Select  next bank    START  dance\n");
             dirty=0;
         }
         sceKernelDelayThread(25000);
         unsigned now=buttons(), key=now&~previous;
         previous=now;
         if(!key) continue;
-        if(key&SCE_CTRL_START) break;
+        if(key&SCE_CTRL_START) {if(!dance_menu()) break;previous=buttons();dirty=1;continue;}
         if(key&SCE_CTRL_DOWN) i++;
         else if(key&SCE_CTRL_UP) i--;
         else if(key&SCE_CTRL_RIGHT) i+=10;
