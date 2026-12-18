@@ -191,7 +191,7 @@ int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.15\n");
+    say("RRR  /  Archive browser  0.16\n");
     volatile uint32_t x=UINT32_MAX;
     int ok=1;
     for(int i=0;i<4096;i++) { ok &= test(x); x=x*1664525u+1013904223u; }
@@ -212,7 +212,7 @@ int main(int argc,char **argv) {
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.15\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.16\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 functions passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
