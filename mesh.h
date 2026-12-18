@@ -7,6 +7,7 @@ typedef struct {unsigned short vertex,bone;float weight;} Influence;
 typedef struct {
     Influence weights[2400];
     Point pivot[23];
+    float basis[23][3][3];
     unsigned links;
     int nv,nu,nf,bones;
     Point v[1200];
@@ -35,6 +36,11 @@ static int parse_mesh(Mesh *m,const Byte *t,unsigned size) {
         unsigned bone=word(t+p),count=word(t+p+2);
         if(bone>=23 || (seen&(1u<<bone)) || count>2400-m->links) return 0;
         seen|=1u<<bone;
+        for(int row=0;row<3;row++) for(int col=0;col<3;col++) {
+            float v=real32(t+p+4+16*row+4*col);
+            if(!(fabsf(v)<1.01f)) return 0;
+            m->basis[bone][row][col]=v;
+        }
         // Row-vector inverse bind: pivot = -translation * transpose(rotation).
         float pivot[3]={0};
         for(int k=0;k<3;k++) {
@@ -83,6 +89,7 @@ static int parse_mesh(Mesh *m,const Byte *t,unsigned size) {
     }
     return m->nf>0;
 }
+#include "clips.h"
 static int load_models(void) {
     const unsigned offsets[]={0x8b7bf,0x97eb7,0x118b04,0x13edc9,0x1549d1,0x228f78,0x350fd0,0xa48db};
     unsigned bytes=inflate_bank(171);
@@ -93,6 +100,7 @@ static int load_models(void) {
             say("Invalid mesh %d\n",i);ok=0;break;
         }
     }
+    if(ok && !read_clips(bytes)) {say("Invalid clips\n");ok=0;}
     free(bank);bank=NULL;
     if(!ok || !load_bank(185)) return 0;
     if(ni<170) {free(bank);bank=NULL;return 0;}
@@ -133,6 +141,48 @@ static void deform(int id,Rigid *joint) {
         out[w.vertex].z+=v.z*w.weight;
     }
 }
+static Rigid compose_rotation(Rigid a,Rigid b) {
+    Rigid v={0};
+    for(int i=0;i<3;i++) for(int j=0;j<3;j++)
+        for(int k=0;k<3;k++) v.m[i][j]+=a.m[i][k]*b.m[k][j];
+    return v;
+}
+static Rigid rotation(Quaternion q) {
+    float x=q.x,y=q.y,z=q.z,w=q.w;
+    return (Rigid){.m={{1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)},
+        {2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)},
+        {2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)}}};
+}
+static void run_clip(int id,int clip,float tick) {
+    const Clip *c=clips+clip;
+    Mesh *m=&meshes[id];
+    Rigid joint[23]={0},world[23]={0};
+    const int target[]={0,4,-1,17,18,5,6,7,8,11,12,13,14};
+    const int parent[]={-1,0,4,4,17,4,5,6,7,4,11,12,13};
+    Quaternion move=sample_key(&c->track[13],tick,1);
+    Rigid belly={0};
+    for(int a=0;a<13;a++) {
+        int b=target[a],p=parent[a];
+        Rigid local=rotation(sample_key(&c->track[a],tick,0));
+        if(a==1) {belly=compose_rotation(world[0],local);continue;}
+        if(a==2) {b=4;p=0;}
+        world[b]=a==0?local:compose_rotation(a==2?belly:world[p],local);
+        Rigid inv={0};
+        for(int j=0;j<3;j++) for(int k=0;k<3;k++) inv.m[j][k]=m->basis[b][k][j];
+        joint[b]=compose_rotation(world[b],inv);
+        Point base=m->pivot[b];
+        Point to=b?transform(joint[p],base):(Point){move.x,move.y,move.z-.46f};
+        Point from=transform(joint[b],base);
+        joint[b].d=(Point){to.x-from.x,to.y-from.y,to.z-from.z};
+    }
+    joint[1]=joint[2]=joint[0];
+    joint[9]=joint[10]=joint[8];
+    joint[15]=joint[16]=joint[14];
+    for(int k=19;k<=22;k++) joint[k]=joint[18];
+    active_pose=id;
+    deform(id,joint);deform(MODELS,joint);
+}
+
 static void animate(int id,int mode,float time) {
     active_pose=mode==3?-1:id;
     if(active_pose<0) return;
@@ -292,8 +342,8 @@ static void model_view(void) {
     unsigned prev=buttons();
     int id=0,skin=0,dirty=1,label=1,fast=1;
     unsigned last=sceKernelGetProcessTimeLow(),window=last,frames=0;
-    const char *names[]={"Idle","Wave","Hop","Rest"};
-    int mode=0,paused=0;
+    const char *names[]={"Idle","Wave","Hop","Rest","BF 271","BF 275","BF 288","BF 291","BF 294"};
+    int mode=4,paused=0,rate=30;
     float clock_s=0;
     int was_moving=0,level=2,slow=0,quick=0;
     cached=-1;scale=1;
@@ -308,8 +358,16 @@ static void model_view(void) {
         if(key&SCE_CTRL_SQUARE) skin=(skin+1)%4;
         if(key&SCE_CTRL_TRIANGLE) iris=!iris;
         if(key&SCE_CTRL_CROSS) {yaw=pitch=0;zoom=1000;}
-        if(key&SCE_CTRL_RTRIGGER) {mode=(mode+1)%4;clock_s=0;paused=0;}
+        if(key&SCE_CTRL_RTRIGGER) {mode=(mode+1)%(4+CLIPS);clock_s=0;paused=0;}
         if(key&SCE_CTRL_LTRIGGER) paused=!paused;
+        if((key&SCE_CTRL_START) && mode>=4) rate=rate==30?15:rate==15?60:30;
+        if(mode>=4 && (key&(SCE_CTRL_UP|SCE_CTRL_DOWN))) {
+            paused=1;
+            float duration=clips[mode-4].duration;
+            clock_s=floorf(clock_s)+((key&SCE_CTRL_UP)?1:-1);
+            if(clock_s>=duration) clock_s=0;
+            if(clock_s<0) clock_s=duration-1;
+        }
         if(key) dirty=label=1;
         float dx=axis(pad.lx),dy=axis(pad.ly),dz=axis(pad.ry);
         if(key&SCE_CTRL_SELECT) fast=!fast;
@@ -330,23 +388,31 @@ static void model_view(void) {
         if(moving) {
             if(!was_moving) {window=now;frames=0;dt=1.f/60;}
 
-            if(playing) {clock_s+=dt;if(clock_s>=4) clock_s-=4;}
+            if(playing) {
+                float duration=mode>=4?clips[mode-4].duration:4;
+                clock_s+=dt*(mode>=4?rate:1);
+                if(clock_s>=duration) clock_s-=duration;
+            }
             yaw+=dx*2.7f*dt;
             pitch=smaller(1.5f,larger(-1.5f,pitch+dy*2.2f*dt));
             zoom=smaller(1850,larger(520,zoom-1200*dz*dt));
             dirty=1;
         }
         if(label) {
-            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.09\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
+            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.10\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
                 id+1,meshes[id].nf,skin+1,iris?"preview":"off");
             say("Sticks orbit/zoom   X reset   Left/Right mesh   L pause   R motion\n");
             say("Square skin  Triangle iris  O archive  Select %s  %s %s\n",fast?"Adaptive":"Full",names[mode],paused?"paused":"");
+            if(mode>=4) {
+                say("START %d ticks/s   Up/Down step   Tick %d/%u\n",rate,(int)clock_s,clips[mode-4].duration);
+            }
             label=0;
         }
         if(dirty) {
             unsigned begin=sceKernelGetProcessTimeLow();
-            animate(id,mode,clock_s);
-            draw_mesh(id,yaw,pitch,mode==2?zoom*.80f:zoom,skins[skin],1);
+            if(mode>=4) run_clip(id,mode-4,clock_s);
+            else animate(id,mode,clock_s);
+            draw_mesh(id,yaw,pitch,(mode>=4 || mode==2)?zoom*.80f:zoom,skins[skin],1);
             unsigned cost=sceKernelGetProcessTimeLow()-begin;
             if(fast && moving) {
                 slow=cost>28000?slow+1:0;
@@ -376,8 +442,9 @@ static void model_view(void) {
                 unsigned end=sceKernelGetProcessTimeLow(),elapsed=end-window;
                 frames++;
                 if(elapsed>=500000) {
-                    unsigned rate=(frames*10000000u+elapsed/2)/elapsed;
-                    say("\033[4;1HMotion %u.%u FPS    %dx%d       ",rate/10,rate%10,(MW+scale-1)/scale,(MH+scale-1)/scale);
+                    unsigned fps=(frames*10000000u+elapsed/2)/elapsed;
+                    say("\033[4;1H%u.%u FPS  %dx%d   ",fps/10,fps%10,(MW+scale-1)/scale,(MH+scale-1)/scale);
+                    if(mode>=4) say("START %d ticks/s  Up/Down step  Tick %d/%u    ",rate,(int)clock_s,clips[mode-4].duration);
                     window=end;frames=0;
                 }
             }
