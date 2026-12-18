@@ -460,15 +460,18 @@ static Walker follow_player(Walker w){
     cam.z=w.z-.65f-dist*tanf(cam.pitch);
     return cam;
 }
+#include "tour.h"
 #ifdef VITA_TEST
-static void cell_view(void){
+static int cell_session(void){
+    int play_next=0;
     SceDisplayFrameBuf fb={0};fb.size=sizeof fb;
     if(sceDisplayGetFrameBuf(&fb,SCE_DISPLAY_SETBUF_IMMEDIATE)<0 || !fb.base ||
        fb.width!=960 || fb.height!=544 || fb.pitch<960 || fb.pixelformat || !load_cell()){
-        say("Cell unavailable\n");sceKernelDelayThread(1200000);return;
+        say("Cell unavailable\n");sceKernelDelayThread(1200000);return 0;
     }
+    textured=0;
     Walker start={-1,-1,0,0,0};
-    if(!ground(start.x,start.y,&start.z))return;
+    if(!ground(start.x,start.y,&start.z))return 0;
     Walker w=start;
     int third=actor_ready;
     float facing=0,phase=0,speed=0;
@@ -484,6 +487,11 @@ static void cell_view(void){
         if(sceCtrlPeekBufferPositive(0,&pad,1)<=0){sceKernelDelayThread(10000);continue;}
         unsigned key=pad.buttons&~prev;prev=pad.buttons;
         if(key&SCE_CTRL_CIRCLE)break;
+        if(tour.stage<SONGS && ((key&SCE_CTRL_START) ||
+           (shot<0 && (key&SCE_CTRL_CROSS) && at_gate(w,tour.stage)))){
+            play_next=1;break;
+        }
+        if(tour.stage==SONGS && (key&SCE_CTRL_START))tour=(Tour){0};
         if((key&SCE_CTRL_RTRIGGER) && actor_ready){third=!third;shot=-1;w.pitch=0;}
         if((key&SCE_CTRL_SQUARE) && have_tiles)textured=!textured;
         if(key&SCE_CTRL_SELECT)hud=!hud;
@@ -522,14 +530,25 @@ static void cell_view(void){
         }
         if(hud){
             char label[80];
-            snprintf(label,sizeof label,"018  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
+            snprintf(label,sizeof label,"019  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
                 actor_lane.thread>=0 && display_lane.thread>=0?"PAR":"SAFE",textured?"TEX":"FLAT",shot>=0?"CAM":show_actor?"THIRD":"FIRST");
             box(0,0,DW,16,INK);caption(-1,4,1,ICE,label);
             box(0,256,DW,16,INK);
             caption(-1,260,1,WHITE,"STICKS MOVE LOOK   R VIEW   X RESET   SQUARE TEX   TRIANGLE CAM   O MENU");
         }
+        if(hud && shot<0){
+            if(tour.stage<SONGS)tour_map(w);
+            else {box(0,0,DW,16,INK);caption(-1,4,1,GOLD,"TOUR COMPLETE   START NEW TOUR   O FREE PLAY");}
+        }
         lane_submit(&display_lane);
     }
     lane_close(&display_lane);lane_close(&actor_lane);
+    return play_next;
+}
+static void cell_view(void){
+    FILE *f=fopen(ROOT "tour-v1.sav","rb");
+    read_tour(f,&tour);
+    if(f)fclose(f);
+    while(cell_session())tour_round();
 }
 #endif
