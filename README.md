@@ -1,13 +1,26 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.19 adds a custom eight-song Vita tour in the cell.** The PC campaign and original minigame logic are still unavailable.
+**0.20 enables color textures in the prison walkthrough and custom eight-song tour hub.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.19.vpk with VitaShell over 0.18 (title ID RRRV00001).
+1. Install RRR-Test-0.20.vpk with VitaShell over 0.19 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. Startup checks run automatically. The cell opens with flat shading. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+3. Launch RRR Recomp Test. Startup checks run automatically. The cell starts in TEX mode when the texture bank loads. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## 0.20 texture test
+
+This build keeps the 0.19 tour save. SELECT cycles through the map, performance display and hidden HUD. Square compares textured and flat shading. Check the floor while moving, look at the walls with the right stick and use Triangle to inspect the three static cameras. Press Circle for free play or START for the current challenge. Returning to the room resets textures to on.
+
+The room uses palette colors from the archive and averages source texels when shrinking images. The chosen materials remain experimental. Rayman still uses approximate solid colors. This is a partial test of the existing scenes. Original story progression, PC menus, game scripts and the complete level set are unavailable.
+
+After generating both headers, run this test with Rayman4.bf in the working directory. It compares 16 views with textures off and on and writes the initial textured view.
+
+```sh
+cc -O2 texture_test.c -lm -o texture_test
+./texture_test > cell.ppm
+```
 
 ## 0.19 Vita tour
 
@@ -96,7 +109,7 @@ Square switches between the experimental texture preview and flat shading. Trian
 
 The loader matches eleven world references from entry 1001 to bank 1002. It reads the floor, shell, curtain, toilet and chain from records 2896, 2903, 2906, 2909 and 2912 with their RLI lighting. The full set has 1,203 vertices and 2,092 triangles. Placement uses GAO transforms from records 2683, 2686, 2687, 2689 and 2690 relative to the shell. The prop associations are inferred from record order, names and geometry.
 
-The renderer clips triangles at the near plane and interpolates UVs with perspective correction at 240 × 136. TEX uses index contrast from images 224, 225, 263 and 246 in bank 1016 with approximate material assignments and vertex lighting. Original palette links and surface assignments remain unverified. FLAT is the fallback if the texture bank fails.
+The renderer clips triangles at the near plane and interpolates UVs with perspective correction at 240 × 136. TEX uses palette colors from images 224, 70, 3 and 129 in bank 1016 with approximate material assignments and vertex lighting. Original palette links and surface assignments remain unverified. FLAT is the fallback if the texture bank fails.
 
 Walking uses floor sampling and approximate torso-height checks against the shell and toilet. Bounds reject distant triangles before intersection. The starting position is inferred. Camera records 3174, 3527 and 3618 supply static viewpoints with an inferred forward axis. Some views show mostly floor or incomplete geometry. Original camera scripts, player spawn, doors, full furnishings, collision logic and progression are still missing. No new PC routines were translated for this build.
 
