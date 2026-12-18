@@ -145,7 +145,7 @@ static void playfield(Round *r,int t,int song) {
 static void song_menu(int song,int hard,int best,int offset,int message) {
     char text[64];
     backdrop(0);
-    caption(20,14,1,ICE,"RRR   /   VITA 015");
+    caption(20,14,1,ICE,"RRR   /   VITA 016");
     caption(20,34,4,WHITE,"DANCE FLOOR");
     caption(22,79,1,GOLD,"CHOOSE A TRACK");
     for(int i=0;i<SONGS;i++) {
