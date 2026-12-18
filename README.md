@@ -1,11 +1,11 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.12 opens a first-person walkthrough of two meshes from GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
+**0.13 opens a first-person walkthrough of five meshes from GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.12.vpk with VitaShell over 0.11 (title ID RRRV00001).
+1. Install RRR-Test-0.13.vpk with VitaShell over 0.12 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
 
@@ -13,11 +13,15 @@ The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 Use the left stick to walk and strafe, and the right stick to look around. Cross resets the camera. SELECT toggles the controls and FPS display. Circle opens the song list. To return to the cell, relaunch or press Cross on archive entry 1001.
 
-The loader matches the first eleven world references of entry 1001 against the first record of bank 1002. It reads two static meshes at zero-based record indices 2896 and 2903 and their following RLI color records. Together these contain 1,026 vertices and 1,836 triangles. Vertex offsets are specific to this Steam archive. The renderer clips triangles at the near plane and uses flat colors derived from vertex lighting at 240 × 136.
+Square switches between the experimental texture preview and flat shading. Triangle cycles through three fixed camera views and back to walking. Cross returns to the starting position. For a hardware comparison, stand at the starting point and compare TEX and FLAT FPS after two seconds each. The 0.12 tester reported a stable 29 FPS.
 
-The camera uses native floor height sampling and approximate wall checks at torso height. The starting point and alignment are inferred. Some edges may allow clipping. Textures, props, original collision, actors, scripts, doors and progression are still missing. This is a partial scene test. No additional PC functions were translated for this build.
+The loader matches eleven world references from entry 1001 to bank 1002. It reads the floor, shell, curtain, toilet and chain from records 2896, 2903, 2906, 2909 and 2912 with their RLI lighting. The full set has 1,203 vertices and 2,092 triangles. Placement uses GAO transforms from records 2683, 2686, 2687, 2689 and 2690 relative to the shell. The prop associations are inferred from record order, names and geometry. The HUD shows how many parts loaded.
 
-After generating lifted.h and placing Rayman4.bf in the working directory, run the host test to check 32 camera angles, wall detection and bounded movement. It writes a PPM preview to standard output.
+The renderer clips triangles at the near plane and interpolates UVs with perspective correction at 240 × 136. TEX uses index contrast from images 224, 225, 263 and 246 in bank 1016 with approximate material assignments and vertex lighting. Original palette links and surface assignments remain unverified. FLAT is the fallback if the texture bank fails.
+
+Walking uses floor sampling and approximate torso-height checks against the shell and toilet. Bounds reject distant triangles before intersection. The starting position is inferred. Camera records 3174, 3527 and 3618 supply static viewpoints with an inferred forward axis. Some views show mostly floor or incomplete geometry. Original camera scripts, player spawn, doors, full furnishings, collision logic and progression are still missing. No new PC routines were translated for this build.
+
+After generating lifted.h and placing Rayman4.bf in the working directory, run the host test to check 32 angles in each shading mode, three archive camera views, wall detection and bounded movement. It writes a PPM preview to standard output.
 
 ```sh
 cc -O2 cell_test.c -lm -o cell_test
