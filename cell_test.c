@@ -5,13 +5,16 @@
 int main(void){
     archive=fopen("Rayman4.bf","rb");
     assert(archive && index_archive() && load_cell());
+    assert(part_count==5 && textured && shot_count==3);
+    for(int i=0;i<shot_count;i++)draw_cell(shots[i]);
     Walker w={-1,-3,0,0,0};
     assert(ground(w.x,w.y,&w.z));
     assert(!blocked(w.x,w.y,w.z+1));
     int walls=0;
     for(int y=-50;y<90;y++)for(int x=-70;x<38;x++)walls+=blocked(x*.1f,y*.1f,.6f);
     assert(walls>0);
-    for(int i=0;i<32;i++){
+    for(int i=0;i<64;i++){
+        textured=i<32;
         w.yaw=i*.19635f;
         draw_cell(w);
         int pixels=0;
