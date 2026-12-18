@@ -1,13 +1,26 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.15 opens a third-person Rayman movement test in GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
+**0.16 opens a third-person Rayman movement test in GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.15.vpk with VitaShell over 0.14 (title ID RRRV00001).
+1. Install RRR-Test-0.16.vpk with VitaShell over 0.15 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## 0.16 parallel rendering test
+
+The 0.15 hardware screenshot showed 20 FPS and 30 ms of scene work in textured third person. The time outside the scene timer included display synchronization and copying. The screenshot alone cannot identify how much each cost.
+
+This build requests user core 1 for the character and core 2 for display output. The main thread renders the room. A depth comparison combines the layers, with the room winning ties. The display worker owns the completed canvas until it has copied it. The next frame can render during that interval. Both workers stop before the menu opens.
+
+- PAR means both workers started. SAFE means at least one task runs synchronously because worker setup failed.
+- DRAW is the average elapsed time for scene work, including the character join and excluding stalls for the previous canvas.
+- WAIT measures the display worker's wait for vblank. COPY measures scaling and writing the framebuffer. All three are rounded milliseconds. Their intervals can overlap, so adding them does not give frame duration.
+- Walk and rotate for several seconds in TEX / THIRD, then press R to compare FIRST. Check for tearing and use Circle to verify return to the menu.
+
+The 768-frame host comparison against 0.15 was pixel-identical. Vita scheduling, frame rate and frame pacing require a hardware test.
 
 ## 0.15 performance test
 
