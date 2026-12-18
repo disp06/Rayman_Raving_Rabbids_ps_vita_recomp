@@ -267,6 +267,8 @@ static void walk_to(Walker *w,float x,float y){
 }
 static float cell_depth[CH][CW];
 static unsigned cell_pixel[CH][CW];
+static float actor_depth[CH][CW];
+static unsigned actor_pixel[CH][CW];
 static inline Point project_cell(Point v){
     v.z=1/v.z;
     v.x=120+135*v.x*v.z;
@@ -274,6 +276,8 @@ static inline Point project_cell(Point v){
     return v;
 }
 static inline void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int mat){
+    float (*depth_out)[CW]=mat==255?actor_depth:cell_depth;
+    unsigned (*pixel_out)[CW]=mat==255?actor_pixel:cell_pixel;
     float dx=b.x-a.x,dy=b.y-a.y,ex=c.x-a.x,ey=c.y-a.y,d=dx*ey-dy*ex;
     if(fabsf(d)<.0001f)return;
     int x0=bound(smaller(a.x,smaller(b.x,c.x)),CW),x1=bound(larger(a.x,larger(b.x,c.x))+1,CW);
@@ -286,7 +290,7 @@ static inline void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int ma
         for(int x=x0;x<x1;x++,u+=ey*inv,v-=dy*inv){
             if(u<-.00001f || v<-.00001f || u+v>1.00001f)continue;
             float z=a.z+u*(b.z-a.z)+v*(c.z-a.z);
-            if(z>cell_depth[y][x]){cell_depth[y][x]=z;unsigned col=color;
+            if(z>depth_out[y][x]){depth_out[y][x]=z;unsigned col=color;
                 if(textured && mat!=255){
                     float scale_uv=128.f/z;
                     int tx=(int)((ua+u*ub+v*uc)*scale_uv+8192)&127;
@@ -295,18 +299,20 @@ static inline void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int ma
                     col=0xff000000|((((color&0xff00ff)*light)>>8)&0xff00ff)|
                         ((((color&0xff00)*light)>>8)&0xff00);
                 }
-                cell_pixel[y][x]=col;}
+                pixel_out[y][x]=col;}
         }
     }
 }
-static void draw_cell(Walker w){
-    memset(cell_depth,0,sizeof cell_depth);
+static void draw_layer(Walker w,int layer){
+    memset(layer?actor_depth:cell_depth,0,sizeof cell_depth);
     float s=sinf(w.yaw),c=cosf(w.yaw),sp=sinf(w.pitch),cp=cosf(w.pitch);
-    for(int j=0;j<part_count+show_actor;j++){
+    for(int j=layer?part_count:0;j<part_count+layer;j++){
         int player=j==part_count;
         RoomPart *m=player?&actor:room+j;
-        static Point view[1250],screen[1250];
-        static Byte mask[1250];
+        static Point views[2][1250],screens[2][1250];
+        static Byte masks[2][1250];
+        Point *view=views[layer],*screen=screens[layer];
+        Byte *mask=masks[layer];
         for(int i=0;i<m->n;i++){
             Point p=m->v[i];
             float x=p.x-w.x,y=p.y-w.y,z=p.z-w.z-1.6f,f=x*s+y*c;
@@ -351,8 +357,91 @@ static void draw_cell(Walker w){
             if(k==4)fill_tri(poly[0],poly[2],poly[3],color,(UV[]){uv[0],uv[2],uv[3]},player?255:m->mat[i]);
         }
     }
+ }
+#ifdef VITA_TEST
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/threadmgr/semaphore.h>
+// Single outstanding job per lane. The next producer waits before reusing its data.
+typedef struct {
+    SceUID thread,ready,done;
+    int pending,stop;
+    void (*run)(void);
+} Lane;
+static Lane display_lane,actor_lane;
+static Walker actor_cam;
+static SceDisplayFrameBuf cell_fb;
+static unsigned copy_us,wait_us;
+static void actor_job(void){draw_layer(actor_cam,1);}
+static void display_job(void){
+    static uint32_t line[960];
+    unsigned begin=sceKernelGetProcessTimeLow();
+    sceDisplayWaitVblankStart();
+    unsigned start=sceKernelGetProcessTimeLow();
+    for(int y=0;y<DH;y++){
+        for(int x=0;x<DW;x++)line[2*x]=line[2*x+1]=stage[y][x];
+        uint32_t *p=(uint32_t*)cell_fb.base+2*y*cell_fb.pitch;
+        memcpy(p,line,sizeof line);memcpy(p+cell_fb.pitch,line,sizeof line);
+    }
+    copy_us+=sceKernelGetProcessTimeLow()-start;
+    wait_us+=start-begin;
+}
+static int lane_main(SceSize size,void *arg){
+    Lane *lane;
+    memcpy(&lane,arg,sizeof lane);
+    for(;;){
+        if(sceKernelWaitSema(lane->ready,1,NULL)<0)return 1;
+        if(lane->stop)return 0;
+        lane->run();
+        sceKernelSignalSema(lane->done,1);
+    }
+}
+static void lane_wait(Lane *l){
+    if(l->pending){sceKernelWaitSema(l->done,1,NULL);l->pending=0;}
+}
+static void lane_close(Lane *l){
+    lane_wait(l);
+    if(l->thread>=0){
+        l->stop=1;sceKernelSignalSema(l->ready,1);
+        sceKernelWaitThreadEnd(l->thread,NULL,NULL);sceKernelDeleteThread(l->thread);
+    }
+    if(l->ready>=0)sceKernelDeleteSema(l->ready);
+    if(l->done>=0)sceKernelDeleteSema(l->done);
+    l->thread=l->ready=l->done=-1;
+}
+static void lane_open(Lane *l,void (*run)(void),int cpu,const char *name){
+    *l=(Lane){-1,-1,-1,0,0,run};
+    l->ready=sceKernelCreateSema("cell_ready",0,0,1,NULL);
+    l->done=sceKernelCreateSema("cell_done",0,0,1,NULL);
+    if(l->ready<0 || l->done<0){lane_close(l);return;}
+    l->thread=sceKernelCreateThread(name,lane_main,0x10000100,65536,0,cpu,NULL);
+    if(l->thread<0){lane_close(l);return;}
+    if(sceKernelStartThread(l->thread,sizeof l,&l)<0){
+        sceKernelDeleteThread(l->thread);l->thread=-1;lane_close(l);
+    }
+}
+static void lane_submit(Lane *l){
+    if(l->thread>=0 && sceKernelSignalSema(l->ready,1)>=0)l->pending=1;
+    else l->run();
+}
+#endif
+
+static unsigned stalled;
+static void draw_cell(Walker w){
+#ifdef VITA_TEST
+    if(show_actor){actor_cam=w;lane_submit(&actor_lane);}
+    draw_layer(w,0);
+    lane_wait(&actor_lane);
+    // Previous frame owns stage until the display copy completes.
+    unsigned before=sceKernelGetProcessTimeLow();
+    lane_wait(&display_lane);
+    stalled=sceKernelGetProcessTimeLow()-before;
+#else
+    draw_layer(w,0);
+    if(show_actor)draw_layer(w,1);
+#endif
     for(int y=0;y<CH;y++)for(int x=0;x<CW;x++){
         unsigned col=cell_depth[y][x]?cell_pixel[y][x]:0xff553526;
+        if(show_actor && actor_depth[y][x]>cell_depth[y][x]){cell_depth[y][x]=actor_depth[y][x];col=actor_pixel[y][x];}
         stage[2*y][2*x]=stage[2*y][2*x+1]=stage[2*y+1][2*x]=stage[2*y+1][2*x+1]=col;
     }
 }
@@ -386,7 +475,10 @@ static void cell_view(void){
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     unsigned prev=buttons(),last=sceKernelGetProcessTimeLow(),window=last;
     int shot=-1,hud=1,frames=0,fps=0;
-    unsigned work=0,avg_ms=0;
+    unsigned work=0,avg_ms=0,avg_copy=0,avg_wait=0;
+    cell_fb=fb;copy_us=wait_us=0;
+    lane_open(&actor_lane,actor_job,SCE_KERNEL_CPU_MASK_USER_1,"rrr_actor");
+    lane_open(&display_lane,display_job,SCE_KERNEL_CPU_MASK_USER_2,"rrr_present");
     for(;;){
         SceCtrlData pad={0};
         if(sceCtrlPeekBufferPositive(0,&pad,1)<=0){sceKernelDelayThread(10000);continue;}
@@ -399,11 +491,6 @@ static void cell_view(void){
         if(key&SCE_CTRL_CROSS){w=start;shot=-1;facing=phase=speed=0;}
         unsigned now=sceKernelGetProcessTimeLow();
         float dt=smaller(.05f,(now-last)*.000001f);last=now;
-        if(now-window>=1000000 && frames){
-            fps=(frames*1000000u+(now-window)/2)/(now-window);
-            avg_ms=(work+frames*500u)/(frames*1000u);
-            work=0;frames=0;window=now;
-        }
         if(shot<0){
         w.yaw+=axis(pad.rx)*dt*2.4f;
         w.pitch=smaller(1.45f,larger(-1.45f,w.pitch-axis(pad.ry)*dt*1.9f));
@@ -423,15 +510,26 @@ static void cell_view(void){
         Walker camera=shot>=0?shots[shot]:show_actor?follow_player(w):w;
         if(show_actor)pose_player(w,facing,phase,speed);
         draw_cell(camera);
-        work+=sceKernelGetProcessTimeLow()-now;
+        unsigned end=sceKernelGetProcessTimeLow();
+        work+=end-now-stalled;
+        frames++;
+        if(end-window>=1000000){
+            fps=(frames*1000000u+(end-window)/2)/(end-window);
+            avg_ms=(work+frames*500u)/(frames*1000u);
+            avg_copy=(copy_us+frames*500u)/(frames*1000u);
+            avg_wait=(wait_us+frames*500u)/(frames*1000u);
+            copy_us=wait_us=work=frames=0;window=end;
+        }
         if(hud){
             char label[80];
-            snprintf(label,sizeof label,"GLADIATOR CACHOT   /   0.15   /   %d FPS   /   %u MS   /   %s   /   %s",fps,avg_ms,textured?"TEX":"FLAT",shot>=0?"CAM":show_actor?"THIRD":"FIRST");
+            snprintf(label,sizeof label,"016  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
+                actor_lane.thread>=0 && display_lane.thread>=0?"PAR":"SAFE",textured?"TEX":"FLAT",shot>=0?"CAM":show_actor?"THIRD":"FIRST");
             box(0,0,DW,16,INK);caption(-1,4,1,ICE,label);
             box(0,256,DW,16,INK);
             caption(-1,260,1,WHITE,"STICKS MOVE LOOK   R VIEW   X RESET   SQUARE TEX   TRIANGLE CAM   O MENU");
         }
-        present(&fb);frames++;
+        lane_submit(&display_lane);
     }
+    lane_close(&display_lane);lane_close(&actor_lane);
 }
 #endif
