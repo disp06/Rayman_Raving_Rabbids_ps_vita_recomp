@@ -1,15 +1,30 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.14 opens a third-person Rayman movement test in GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
+**0.15 opens a third-person Rayman movement test in GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.14.vpk with VitaShell over 0.13 (title ID RRRV00001).
+1. Install RRR-Test-0.15.vpk with VitaShell over 0.14 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
 
-## Controlling Rayman in 0.14
+## 0.15 performance test
+
+The 0.14 Vita screenshot showed 19 FPS in TEX / THIRD. To compare, walk and turn for several seconds, then press R to repeat in FIRST. The HUD rounds FPS to the nearest integer. MS measures mean CPU milliseconds from the movement update through scene drawing, excluding the HUD, display wait and framebuffer copy. Hardware results for 0.15 are pending.
+
+The camera and movement queries now use an XY grid of candidate wall triangles with a full-scan fallback. Projection runs once per vertex. Shared clip flags reject triangles outside the view and allow fully near-plane-safe character triangles to skip clipping. Resolution, character detail and texture mode are unchanged.
+
+On the development host, 768 frames matched the 0.14 scene canvas byte for byte. Median CPU time across three runs fell from 0.571 s to 0.505 s. The benchmark excludes Vita presentation and input. After generating lifted.h and placing Rayman4.bf here, run
+
+```sh
+cc -O3 -fno-math-errno cell_bench.c -lm -o cell_bench
+./cell_bench
+```
+
+An optional output filename writes raw frames for comparison (401,080,320 bytes). Use a fresh path. The cell regression also compares 4,096 grid queries with a full scan.
+
+## Controlling Rayman
 
 Use the left stick for camera-relative movement. The right stick orbits the player. R toggles THIRD and FIRST. Cross resets the player and camera. The camera shortens its distance near obstacles and temporarily switches to first person in tight spaces. If the character cannot load, the walkthrough starts in first person.
 
