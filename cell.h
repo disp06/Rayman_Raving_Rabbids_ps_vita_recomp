@@ -522,7 +522,7 @@ static void cell_view(void){
         }
         if(hud){
             char label[80];
-            snprintf(label,sizeof label,"016  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
+            snprintf(label,sizeof label,"017  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
                 actor_lane.thread>=0 && display_lane.thread>=0?"PAR":"SAFE",textured?"TEX":"FLAT",shot>=0?"CAM":show_actor?"THIRD":"FIRST");
             box(0,0,DW,16,INK);caption(-1,4,1,ICE,label);
             box(0,256,DW,16,INK);
