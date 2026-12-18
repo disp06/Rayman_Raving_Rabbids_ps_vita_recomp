@@ -192,11 +192,11 @@ int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.19\n");
+    say("RRR  /  Archive browser  0.20\n");
     volatile uint32_t x=UINT32_MAX;
     unsigned returned;
     int ok=probe_guest(&returned);
-    say("JADE 0.19   %u emitted   %u synthetic returns   %u unresolved\n",
+    say("JADE 0.20   %u emitted   %u synthetic returns   %u unresolved\n",
         (unsigned)TARGET_COUNT,returned,TARGET_COUNT-returned);
     say("Branch, call and memory checks %s\n",ok?"PASS":"FAIL");
 #ifdef VITA_TEST
@@ -219,7 +219,7 @@ int main(int argc,char **argv) {
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.19\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.20\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 legacy tests passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
