@@ -1,19 +1,21 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.09 previews animated 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
+**0.10 previews animated 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.09.vpk with VitaShell over 0.08 (title ID RRRV00001).
+1. Install RRR-Test-0.10.vpk with VitaShell over 0.09 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The model viewer opens automatically. Press Circle to return to the archive and Cross on entry 171 to reopen it. Entry 168 still opens the logo.
 
-## Skeletal motion in 0.09
+## Archive animation preview in 0.10
 
-The viewer opens in Idle. R cycles Idle, Wave, Hop and Rest. L freezes the current pose or resumes motion. Pause with the sticks centered to inspect full detail. Hop uses a wider camera framing. Adaptive remains the default.
+The viewer opens on BF 271. R cycles credits records 271, 275, 288, 291 and 294 from entry 171, then the previous Idle, Wave, Hop and Rest previews. L pauses and resumes. While viewing an archive record, Up and Down pause and step one tick forward or backward. START changes the playback rate from 30 to 15 to 60 ticks per second. These are preview rates. The original timing has not been verified. SELECT switches between Adaptive and Full rendering.
 
-These previews use procedural motion curves and inferred parent links. Original animation clips and gameplay are still unavailable. Some costume pieces may intersect. The viewer reads vertex indices, truncated floating-point weights and inverse bind transforms from the archive. It normalizes the weights, blends joint transforms and attaches the separate eye mesh to the head.
+Each selected record supplies 13 rotation tracks and one pelvis translation track. The reader validates key counts, durations and ranges. It reconstructs a positive quaternion scalar, interpolates the shortest arc with normalized linear blending and linearly interpolates pelvis motion. The renderer combines the upper-body rotations with the mesh bind transforms and applies the normalized skin weights.
+
+This is a partial reconstruction. The hierarchy, track assignments and vertical offset are inferred. Feet follow the pelvis, ears follow the head and fingers follow the hands. Some costume pieces may intersect. The four earlier modes remain procedural or static. Collision checks and gameplay are unavailable. The executable references ZDE tests and foot ZDM data, but the loader has no verified collision shape mapping.
 
 To run the host regression after generating lifted.h, place Rayman4.bf in the working directory and run the following commands.
 
@@ -22,7 +24,7 @@ cc -O2 pose_test.c -lm -o pose_test
 ./pose_test
 ```
 
-The test samples 64 times per mode per body and checks 112 rendered views across all four resolutions. Hardware performance with animation is pending.
+The test samples 64 times per mode per body and checks 252 rendered views across all four resolutions. Hardware performance with animation is pending.
 
 ## Performance
 
@@ -30,14 +32,16 @@ Adaptive mode starts enabled. During motion it uses 272 × 232 at ordinary zoom 
 
 Select toggles Full mode, which stays at 544 × 464. Hold the left stick for at least one second to compare FPS at the same zoom. The readout shows the last motion average and the internal resolution at the end of that interval.
 
-The scanline renderer interpolates reciprocal depth and texture coordinates across covered pixels. In 28 full-detail host comparisons with 0.07, at most three pixels per frame changed. Host tests exercised all seven bodies at all four resolutions. Vita frame rates for 0.08 are pending.
+The scanline renderer interpolates reciprocal depth and texture coordinates across covered pixels. In 28 full-detail host comparisons with 0.07, at most three pixels per frame changed. Host tests exercised all seven bodies at all four resolutions. The 0.10 build awaits hardware testing.
 
 ## Model viewer
 
 | Control | Action |
 | --- | --- |
 | Select | Switch adaptive and full resolution |
-| R | Next motion |
+| R | Next archive or procedural motion |
+| Up / Down | Step archive ticks |
+| START | Change archive tick rate |
 | L | Pause or resume |
 | Left stick | Orbit and tilt |
 | Right stick up/down | Zoom |
