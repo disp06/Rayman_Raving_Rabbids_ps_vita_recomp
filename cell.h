@@ -3,17 +3,27 @@ enum { CW=240, CH=136 };
 typedef struct {Point v[1250];unsigned rgb[1250];unsigned short tri[2400][3];UV tex[2400][3];Byte mat[2400];int n,f;} RoomPart;
 static RoomPart room[5];
 static int textured,part_count,have_tiles;
-static Byte tiles[4][128][128];
-// Provisional material choices. Use index contrast until palette links are known.
+static unsigned tiles[4][128][128];
+// Palette-based preview. Slot and palette selections remain provisional.
 static int cache_tiles(void){
     if(load_bank(1016)<264){free(bank);bank=NULL;return 0;}
-    int ids[]={224,225,263,246};
+    int ids[]={224,70,3,129};
     for(int j=0;j<4;j++){
         Image im=images[ids[j]];
         for(int y=0;y<128;y++)for(int x=0;x<128;x++){
-            int k=(im.h-1-y*im.h/128)*im.w+x*im.w/128;
-            int value=im.bits==8?im.pixels[k]:17*((im.pixels[k/2]>>(4*(k&1)))&15);
-            tiles[j][y][x]=155+value*3/8;
+            unsigned sum[3]={0},samples=0;
+            int x0=x*im.w/128,y0=y*im.h/128;
+            int x1=larger(x0+1,(x+1)*im.w/128),y1=larger(y0+1,(y+1)*im.h/128);
+            for(int sy=y0;sy<y1;sy++)for(int sx=x0;sx<x1;sx++){
+                unsigned sample=pixel(im,sx,sy,3);
+                for(int c=0;c<3;c++)sum[c]+=(sample>>(8*c))&255;
+                samples++;
+            }
+            // Cache channel gains to preserve baked light in dark areas.
+            unsigned gain=0;
+            for(int ch=0;ch<24;ch+=8)
+                gain|=(125+sum[ch/8]*130/(255*samples))<<ch;
+            tiles[j][y][x]=gain;
         }
     }
     free(bank);bank=NULL;return 1;
@@ -296,8 +306,11 @@ static inline void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int ma
                     int tx=(int)((ua+u*ub+v*uc)*scale_uv+8192)&127;
                     int ty=(int)((va+u*vb+v*vc)*scale_uv+8192)&127;
                     unsigned light=tiles[mat][ty][tx];
-                    col=0xff000000|((((color&0xff00ff)*light)>>8)&0xff00ff)|
-                        ((((color&0xff00)*light)>>8)&0xff00);
+                    col=0xff000000;
+                    for(int ch=0;ch<24;ch+=8){
+                        unsigned c=(color>>ch)&255,l=(light>>ch)&255;
+                        col|=(unsigned)bound((c*l+96)/192,255)<<ch;
+                    }
                 }
                 pixel_out[y][x]=col;}
         }
@@ -469,7 +482,7 @@ static int cell_session(void){
        fb.width!=960 || fb.height!=544 || fb.pitch<960 || fb.pixelformat || !load_cell()){
         say("Cell unavailable\n");sceKernelDelayThread(1200000);return 0;
     }
-    textured=0;
+    textured=have_tiles;
     Walker start={-1,-1,0,0,0};
     if(!ground(start.x,start.y,&start.z))return 0;
     Walker w=start;
@@ -494,7 +507,7 @@ static int cell_session(void){
         if(tour.stage==SONGS && (key&SCE_CTRL_START))tour=(Tour){0};
         if((key&SCE_CTRL_RTRIGGER) && actor_ready){third=!third;shot=-1;w.pitch=0;}
         if((key&SCE_CTRL_SQUARE) && have_tiles)textured=!textured;
-        if(key&SCE_CTRL_SELECT)hud=!hud;
+        if(key&SCE_CTRL_SELECT)hud=(hud+1)%3;
         if(key&SCE_CTRL_TRIANGLE)shot=shot+1>=shot_count?-1:shot+1;
         if(key&SCE_CTRL_CROSS){w=start;shot=-1;facing=phase=speed=0;}
         unsigned now=sceKernelGetProcessTimeLow();
@@ -530,13 +543,13 @@ static int cell_session(void){
         }
         if(hud){
             char label[80];
-            snprintf(label,sizeof label,"019  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
+            snprintf(label,sizeof label,"020  %d FPS  DRAW %u  WAIT %u  COPY %u MS  %s  %s  %s",fps,avg_ms,avg_wait,avg_copy,
                 actor_lane.thread>=0 && display_lane.thread>=0?"PAR":"SAFE",textured?"TEX":"FLAT",shot>=0?"CAM":show_actor?"THIRD":"FIRST");
             box(0,0,DW,16,INK);caption(-1,4,1,ICE,label);
             box(0,256,DW,16,INK);
             caption(-1,260,1,WHITE,"STICKS MOVE LOOK   R VIEW   X RESET   SQUARE TEX   TRIANGLE CAM   O MENU");
         }
-        if(hud && shot<0){
+        if(hud==1 && shot<0){
             if(tour.stage<SONGS)tour_map(w);
             else {box(0,0,DW,16,INK);caption(-1,4,1,GOLD,"TOUR COMPLETE   START NEW TOUR   O FREE PLAY");}
         }
