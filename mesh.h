@@ -73,21 +73,40 @@ static uint32_t frame[MH][MW];
 static float depth[MH][MW];
 static Point projected[1200];
 static int bound(int x,int max) {return x<0?0:x>max?max:x;}
-static int iris=1;
+static int iris=1, scale=1, cached=-1;
+static uint32_t texels[512*512];
+static void cache_skin(int skin) {
+    if(cached==skin) return;
+    Image im=images[skin];
+    cached=-1;
+    if(im.w>512 || im.h>512) return;
+    for(int y=0;y<im.h;y++) for(int x=0;x<im.w;x++)
+        texels[y*im.w+x]=pixel(im,x,y,2);
+    cached=skin;
+}
+static inline float wrap_uv(float x) {
+    if(x>=0 && x<1) return x;
+    x-=(int)x;
+    return x<0?x+1:x;
+}
+static inline float smaller(float a,float b) {return a<b?a:b;}
+static inline float larger(float a,float b) {return a>b?a:b;}
 static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip) {
     Mesh *m=&meshes[id];
-    if(id!=MODELS) memset(depth,0,sizeof depth);
-    if(id!=MODELS) for(int y=0;y<MH;y++) {
-        unsigned shade=18+18*y/MH;
-        for(int x=0;x<MW;x++) frame[y][x]=0xff100800+shade*0x010101;
+    int width=MW/scale,height=MH/scale;
+    if(id!=MODELS) cache_skin(skin);
+    if(id!=MODELS) for(int y=0;y<height;y++) {
+        memset(depth[y],0,width*sizeof(float));
+        unsigned shade=18+18*y/height;
+        for(int x=0;x<width;x++) frame[y][x]=0xff100800+shade*0x010101;
     }
     float ca=cosf(yaw),sa=sinf(yaw),cb=cosf(pitch),sb=sinf(pitch);
     for(int i=0;i<m->nv;i++) {
         Point v=m->v[i];v.z-=.38f;
         float x=v.x*ca-v.y*sa,d=v.x*sa+v.y*ca;
         float z=v.z*cb-d*sb,dist=4+d*cb+v.z*sb;
-        float inv=1.f/fmaxf(1,dist);
-        projected[i]=(Point){MW*.5f+x*zoom*inv,MH*.5f-z*zoom*inv,inv};
+        float inv=1.f/larger(1,dist);
+        projected[i]=(Point){width*.5f+x*(zoom/scale)*inv,height*.5f-z*(zoom/scale)*inv,inv};
     }
     for(int f=0;f<m->nf;f++) {
         Face tri=m->f[f];
@@ -95,9 +114,9 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
         UV s=m->uv[tri.uv[0]],t=m->uv[tri.uv[1]],r=m->uv[tri.uv[2]];
         float bx=b.x-a.x,by=b.y-a.y,cx=c.x-a.x,cy=c.y-a.y;
         float area=bx*cy-cx*by;
-        if(fabsf(area)<.001f) continue;
-        int x0=bound(fminf(a.x,fminf(b.x,c.x)),MW-1),x1=bound(fmaxf(a.x,fmaxf(b.x,c.x)),MW-1);
-        int y0=bound(fminf(a.y,fminf(b.y,c.y)),MH-1),y1=bound(fmaxf(a.y,fmaxf(b.y,c.y)),MH-1);
+        if((scale==2 && id<3 && area>0) || fabsf(area)<.001f) continue;
+        int x0=bound(smaller(a.x,smaller(b.x,c.x)),width-1),x1=bound(larger(a.x,larger(b.x,c.x)),width-1);
+        int y0=bound(smaller(a.y,smaller(b.y,c.y)),height-1),y1=bound(larger(a.y,larger(b.y,c.y)),height-1);
         float inv=1.f/area;
         Image im=images[skin];
         // Unresolved costume materials use a two-sided matte preview.
@@ -120,10 +139,12 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
             float q=i+j+k;
             if(q<=depth[y][x]) continue;
             if(matte) {frame[y][x]=paint;depth[y][x]=q;continue;}
-            float u=(s.u*i+t.u*j+r.u*k)/q,v=(s.v*i+t.v*j+r.v*k)/q;
-            u-=floorf(u);v-=floorf(v);
+            float reciprocal=1.f/q;
+            float u=wrap_uv((s.u*i+t.u*j+r.u*k)*reciprocal);
+            float v=wrap_uv((s.v*i+t.v*j+r.v*k)*reciprocal);
             int tx=bound(u*im.w,im.w-1),ty=bound(v*im.h,im.h-1);
-            frame[y][x]=pixel(im,tx,flip?im.h-1-ty:ty,2);
+            if(flip) ty=im.h-1-ty;
+            frame[y][x]=cached==skin?texels[ty*im.w+tx]:pixel(im,tx,ty,2);
             if(id==MODELS && tri.group && iris) {
                 float du=(u-.107f)*30,dv=(v-.111f)*30;
                 float rr=du*du+dv*dv;
@@ -138,6 +159,7 @@ static void draw_mesh(int id,float yaw,float pitch,float zoom,int skin,int flip)
 
 static const int skins[]={124,144,156,169};
 #ifdef VITA_TEST
+#include <psp2/kernel/processmgr.h>
 static float axis(int raw) {
     int delta=raw-128;
     if(abs(delta)<24) return 0;
@@ -153,7 +175,10 @@ static void model_view(void) {
     }
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     unsigned prev=buttons();
-    int id=0,skin=0,dirty=1,label=1;
+    int id=0,skin=0,dirty=1,label=1,fast=1;
+    unsigned last=sceKernelGetProcessTimeLow(),window=last,frames=0;
+    int was_moving=0;
+    cached=-1;scale=1;
     float yaw=.18f,pitch=0,zoom=1000;
     for(;;) {
         SceCtrlData pad={0};
@@ -167,26 +192,56 @@ static void model_view(void) {
         if(key&SCE_CTRL_CROSS) {yaw=pitch=0;zoom=1000;}
         if(key) dirty=label=1;
         float dx=axis(pad.lx),dy=axis(pad.ly),dz=axis(pad.ry);
-        if(dx || dy || dz) {
-            yaw+=dx*.075f;
-            pitch=fminf(1.5f,fmaxf(-1.5f,pitch+dy*.06f));
-            zoom=fminf(1850,fmaxf(520,zoom-35*dz));
+        if(key&SCE_CTRL_SELECT) fast=!fast;
+        unsigned now=sceKernelGetProcessTimeLow();
+        int moving=dx || dy || dz;
+        int target=(fast && moving)?2:1;
+        if(target!=scale || key&SCE_CTRL_SELECT) {
+            scale=target; dirty=1; was_moving=0;
+        }
+        float dt=smaller((now-last)*.000001f,.10f);
+        last=now;
+        if(moving) {
+            if(!was_moving) {window=now;frames=0;dt=1.f/60;}
+
+            yaw+=dx*2.7f*dt;
+            pitch=smaller(1.5f,larger(-1.5f,pitch+dy*2.2f*dt));
+            zoom=smaller(1850,larger(520,zoom-1200*dz*dt));
             dirty=1;
         }
         if(label) {
-            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.06\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
+            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.07\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
                 id+1,meshes[id].nf,skin+1,iris?"preview":"off");
             say("Left stick  orbit   Right stick  zoom   X  reset   Left/Right  mesh\n");
-            say("Square  skin   Triangle  iris   Circle  archive\n");
+            say("Square  skin   Triangle  iris   Circle  archive    Select  %s\n",fast?"Adaptive":"Full");
             label=0;
         }
         if(dirty) {
             draw_mesh(id,yaw,pitch,zoom,skins[skin],1);
             sceDisplayWaitVblankStart();
-            for(int y=0;y<MH;y++)
-                memcpy((uint32_t*)fb.base+(y+68)*fb.pitch+(960-MW)/2,frame[y],MW*4);
+            uint32_t *dst=(uint32_t*)fb.base+68*fb.pitch+(960-MW)/2;
+            if(scale==1) {
+                for(int y=0;y<MH;y++) memcpy(dst+y*fb.pitch,frame[y],MW*4);
+            } else {
+                static uint32_t line[MW];
+                for(int y=0;y<MH/2;y++) {
+                    for(int x=0;x<MW/2;x++) line[2*x]=line[2*x+1]=frame[y][x];
+                    memcpy(dst+2*y*fb.pitch,line,sizeof line);
+                    memcpy(dst+(2*y+1)*fb.pitch,line,sizeof line);
+                }
+            }
+            if(moving) {
+                unsigned end=sceKernelGetProcessTimeLow(),elapsed=end-window;
+                frames++;
+                if(elapsed>=500000) {
+                    unsigned rate=(frames*10000000u+elapsed/2)/elapsed;
+                    say("\033[4;1HMotion %u.%u FPS    %dx%d       ",rate/10,rate%10,MW/scale,MH/scale);
+                    window=end;frames=0;
+                }
+            }
             dirty=0;
-        } else sceKernelDelayThread(16000);
+        } else sceKernelDelayThread(8000);
+        was_moving=moving;
     }
     free(bank);bank=NULL;
 }
