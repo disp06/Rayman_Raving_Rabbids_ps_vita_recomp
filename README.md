@@ -1,13 +1,42 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.16 opens a third-person Rayman movement test in GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
+**0.17 runs a JADE translation diagnostic before the existing third-person test.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.16.vpk with VitaShell over 0.15 (title ID RRRV00001).
+1. Install RRR-Test-0.17.vpk with VitaShell over 0.16 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+3. Launch RRR Recomp Test. The diagnostic appears for 2.5 seconds before the cell. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## 0.17 static recompilation branch
+
+The default branch preserves 0.16. This branch adds an independent JADE generator inspired by the separation of generator and host runtime in [repentogxm](https://github.com/0xl0cal/repentogxm). No Isaac source or game data is used. This is a startup test. The walkthrough continues to use native C. The PC entry point, original game loop, Windows imports and Direct3D backend are not running.
+
+Use Python 3.9+, GNU objdump with pei-i386 support and a C compiler. From the repository root, run
+
+```sh
+python3 engine/generate.py "/path/to/Jade_enr.exe" generated
+cc -O2 engine/test.c -o guest_test
+./guest_test
+```
+
+The generator pins the executable hash and scans the .text disassembly. It creates generated/guest.inc, generated/targets.tsv and generated/coverage.json locally. Keep generated files private. Compare the summary with [the baseline](engine/coverage.json). The Vita build runs both generators.
+
+| Scan and host test | Result |
+|---|---:|
+| Direct call sites inside .text targeting .text | 74,149 |
+| Distinct targets | 5,144 |
+| Targets emitted as C | 231 |
+| Direct sites referring to emitted targets | 3,242 |
+| Returned to synthetic caller | 118 |
+| Unresolved in synthetic test | 113 |
+
+A linear scan can misclassify data as instructions and misses indirect-only targets. Counts are neither a complete function inventory nor gameplay coverage. The legacy nine tests overlap this set. Rejection counts use the first unsupported operation. The leading gaps are TEST and nested direct CALL.
+
+The decoder accepts a subset of straight-line x86 routines ending in RET within 24 instructions. It models register operations, selected loads and stores, stack changes and return addresses. Flags are omitted. No branches, nested calls, floating point or Windows calls are supported. The runtime has eight integer registers, a synthetic stack, bounded low memory and up to 32 zero-filled data pages per probe. It does not initialize real engine objects. Unmapped access or an unexpected return address marks the probe unresolved. Discard its state after a fault.
+
+Expected startup output is 231 emitted, 118 synthetic returns, 113 unresolved and PASS. Returning only verifies control flow for one input. PASS checks seven arithmetic results and stack restoration across 4,096 inputs each, one store routine with valid and null pointers, and unknown-target rejection. Hardware confirmation is pending.
 
 ## 0.16 parallel rendering test
 
@@ -170,9 +199,10 @@ The supported executable has SHA-256
 `409eaf7588a12c8ce96c69060b6f0c036a924e4e202efc8ee00425fd065550e9`.
 The address map is specific to this build. Keep the relocation flags in build.sh. Omitting them caused 0.01 to crash in _init_vita_heap. Version 0.02 booted on hardware.
 
-For the host tools, generate lifted.h as above or run lift.py directly. Place Rayman4.bf in the working directory.
+For the host tools, run both generators. Place Rayman4.bf in the working directory.
 
 ```sh
+python3 engine/generate.py "/path/to/Jade_enr.exe" generated
 python3 lift.py "/path/to/Jade_enr.exe" > lifted.h
 cc -O2 main.c -lm -o host
 ./host obj 1 body.obj
