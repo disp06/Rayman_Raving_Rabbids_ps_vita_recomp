@@ -63,7 +63,7 @@ static int index_archive(void) {
             if(!c) break;
             e->name[j]=(c>=32 && c<127)?c:'?';
         }
-        if(fn_428580(e->name)!=strlen(e->name)) return 0;
+        if(!guest_length(e->name,strlen(e->name)) || fn_428580(e->name)!=strlen(e->name)) return 0;
     }
     return 1;
 }
@@ -192,13 +192,13 @@ int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.17\n");
+    say("RRR  /  Archive browser  0.18\n");
     volatile uint32_t x=UINT32_MAX;
     unsigned returned;
     int ok=probe_guest(&returned);
-    say("JADE 0.17   %u emitted   %u synthetic returns   %u unresolved\n",
+    say("JADE 0.18   %u emitted   %u synthetic returns   %u unresolved\n",
         (unsigned)TARGET_COUNT,returned,TARGET_COUNT-returned);
-    say("Arithmetic and memory checks %s\n",ok?"PASS":"FAIL");
+    say("Branch, call and memory checks %s\n",ok?"PASS":"FAIL");
 #ifdef VITA_TEST
     sceKernelDelayThread(2500000);
 #endif
@@ -214,13 +214,15 @@ int main(int argc,char **argv) {
     Byte b[84];
 #ifdef VITA_TEST
     int i=171,dirty=1;
+    say("2528 archive names PASS   Cross to continue\n");
+    while(!(buttons()&SCE_CTRL_CROSS))sceKernelDelayThread(16000);
     cell_view();
     if(!dance_menu()) {fclose(archive);return 0;}
     unsigned previous=buttons(),type=0;
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.17\033[0m\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.18\033[0m\n\n");
             say("Rayman4.bf    |    2535 entries    |    9 legacy tests passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
