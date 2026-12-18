@@ -1,21 +1,29 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.13 opens a first-person walkthrough of five meshes from GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
+**0.14 opens a third-person Rayman movement test in GLADIATOR_CACHOT.** The PC campaign and original minigame logic are still unavailable.
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.13.vpk with VitaShell over 0.12 (title ID RRRV00001).
+1. Install RRR-Test-0.14.vpk with VitaShell over 0.13 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
-3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+3. Launch RRR Recomp Test. The cell opens first. Press Circle for Dance Floor. From the song list, Triangle opens the archive. Press Cross on entry 171 for the model viewer or 168 for the logo.
+
+## Controlling Rayman in 0.14
+
+Use the left stick for camera-relative movement. The right stick orbits the player. R toggles THIRD and FIRST. Cross resets the player and camera. The camera shortens its distance near obstacles and temporarily switches to first person in tight spaces. If the character cannot load, the walkthrough starts in first person.
+
+Bank 1002 contains the basic player object at record 1146. The test assembles eight pieces from records 956, 973 (also mirrored for the second shoe), 989, 1010, 1029, 1042 and 1141. The assembled mesh has 1,198 vertices and 2,300 triangles. Mesh assignments, attachment offsets and colors are approximate. The stride uses procedural part movement. Original character materials, animation playback, player scripts, spawn rules and level transitions remain unresolved.
+
+The host regression exercises 64 additional camera angles with moving limbs and a close-wall fallback. On hardware, compare THIRD and FIRST while walking at the same location. The 0.13 first-person test held 29 FPS with textures on and off on the tester's Vita.
 
 ## Cell walkthrough
 
-Use the left stick to walk and strafe, and the right stick to look around. Cross resets the camera. SELECT toggles the controls and FPS display. Circle opens the song list. To return to the cell, relaunch or press Cross on archive entry 1001.
+Use the left stick to walk and strafe, and the right stick to look around. Cross resets the player and camera. SELECT toggles the controls and FPS display. Circle opens the song list. To return to the cell, relaunch or press Cross on archive entry 1001.
 
 Square switches between the experimental texture preview and flat shading. Triangle cycles through three fixed camera views and back to walking. Cross returns to the starting position. For a hardware comparison, stand at the starting point and compare TEX and FLAT FPS after two seconds each. The 0.12 tester reported a stable 29 FPS.
 
-The loader matches eleven world references from entry 1001 to bank 1002. It reads the floor, shell, curtain, toilet and chain from records 2896, 2903, 2906, 2909 and 2912 with their RLI lighting. The full set has 1,203 vertices and 2,092 triangles. Placement uses GAO transforms from records 2683, 2686, 2687, 2689 and 2690 relative to the shell. The prop associations are inferred from record order, names and geometry. The HUD shows how many parts loaded.
+The loader matches eleven world references from entry 1001 to bank 1002. It reads the floor, shell, curtain, toilet and chain from records 2896, 2903, 2906, 2909 and 2912 with their RLI lighting. The full set has 1,203 vertices and 2,092 triangles. Placement uses GAO transforms from records 2683, 2686, 2687, 2689 and 2690 relative to the shell. The prop associations are inferred from record order, names and geometry.
 
 The renderer clips triangles at the near plane and interpolates UVs with perspective correction at 240 × 136. TEX uses index contrast from images 224, 225, 263 and 246 in bank 1016 with approximate material assignments and vertex lighting. Original palette links and surface assignments remain unverified. FLAT is the fallback if the texture bank fails.
 
