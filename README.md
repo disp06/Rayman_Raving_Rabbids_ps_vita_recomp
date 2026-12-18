@@ -1,21 +1,21 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.07 previews 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
+**0.08 previews 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.07.vpk with VitaShell over 0.06 (title ID RRRV00001).
+1. Install RRR-Test-0.08.vpk with VitaShell over 0.07 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The model viewer opens automatically. Press Circle to return to the archive and Cross on entry 171 to reopen it. Entry 168 still opens the logo.
 
-## Performance in 0.07
+## Performance in 0.08
 
-Adaptive mode starts enabled. While orbiting or zooming, it draws 272 × 232 pixels and doubles them to fill the same viewport. Releasing both sticks restores 544 × 464 detail. Models 1–3 also skip back-facing triangles during adaptive motion, which can affect small details. Full mode keeps the original resolution and both faces throughout.
+Adaptive mode starts enabled. During motion it uses 272 × 232 at ordinary zoom and 182 × 155 for close-ups. Two consecutive renders above 28 ms reduce detail by one step, down to 136 × 116. Twelve consecutive renders under 12 ms allow a step back up within the zoom limit. Releasing both sticks restores 544 × 464. Models 1–3 skip back-facing triangles in adaptive motion. Fine edges may look softer while moving.
 
-Hold the left stick for at least one second. Motion FPS averages completed frames over at least half a second including display waits and copies. The last measurement stays visible at rest. Press Select in the model viewer and repeat to compare modes. Camera movement uses elapsed time with a 100 ms cap.
+Select toggles Full mode, which stays at 544 × 464. Hold the left stick for at least one second to compare FPS at the same zoom. The readout shows the last motion average and the internal resolution at the end of that interval.
 
-The active texture is expanded once per change into a cache of up to 1 MiB. The build uses speed optimization. Full mode matched 28 host reference frames from 0.06. The Vita frame rate is unverified.
+The scanline renderer interpolates reciprocal depth and texture coordinates across covered pixels. In 28 full-detail host comparisons with 0.07, at most three pixels per frame changed. Host tests exercised all seven bodies at all four resolutions. Vita frame rates for 0.08 are pending.
 
 ## Model viewer
 
