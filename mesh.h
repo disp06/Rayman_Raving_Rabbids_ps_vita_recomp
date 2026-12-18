@@ -399,7 +399,7 @@ static void model_view(void) {
             dirty=1;
         }
         if(label) {
-            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.16\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
+            say("\033[2J\033[1;1H\033[36mRRR  /  MODEL VIEWER   0.17\033[0m    Body %d/7    %d triangles    Skin %d/4    Iris %s\n",
                 id+1,meshes[id].nf,skin+1,iris?"preview":"off");
             say("Sticks orbit/zoom   X reset   Left/Right mesh   L pause   R motion\n");
             say("Square skin  Triangle iris  O archive  Select %s  %s %s\n",fast?"Adaptive":"Full",names[mode],paused?"paused":"");
