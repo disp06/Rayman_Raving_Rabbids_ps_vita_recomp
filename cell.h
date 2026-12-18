@@ -1,6 +1,6 @@
 // Steam GLADIATOR_CACHOT. Offsets below are local to the two static mesh records.
 enum { CW=240, CH=136 };
-typedef struct {Point v[904];unsigned rgb[904];unsigned short tri[1650][3];UV tex[1650][3];Byte mat[1650];int n,f;} RoomPart;
+typedef struct {Point v[1250];unsigned rgb[1250];unsigned short tri[2400][3];UV tex[2400][3];Byte mat[2400];int n,f;} RoomPart;
 static RoomPart room[5];
 static int textured,part_count,have_tiles;
 static Byte tiles[4][128][128];
@@ -53,10 +53,73 @@ static int read_part(RoomPart *m,const Byte *t,unsigned len,unsigned p,int n,int
     return 1;
 }
 typedef struct {float x,y,z,yaw,pitch;} Walker;
+// Normal costume candidates in the Steam basic world. Record order is inferred.
+static RoomPart actor;
+static Point rest_pose[1250];
+static Byte limb[1250];
+static unsigned paint[2400];
+static int actor_ready,show_actor;
+static int piece(const Byte *t,unsigned len,int part){
+    static const unsigned offsets[]={728,676,676,1388,1888,1564,1404,1620};
+    static const unsigned colors[][3]={
+        {0xb04475,0xffffff},{0xffffff,0x208bff,0x294092},{0xffffff,0x208bff,0x294092},
+        {0x3021cf,0x3429eb},{0x198bff},{0xfffaff},{0xffffff,0x80b6ff,0x35205e},{0xfffaff}};
+    unsigned p=offsets[part];
+    if(len<p || le(t)!=1 || le(t+4)!=0xc0de2002 || le(t+36)!=0xc0de2002 ||
+       le(t+len-4)!=0xc0de2009 || le(t+20))return 0;
+    unsigned n=le(t+12),u=le(t+24),groups=le(t+28),base=actor.n;
+    if(!n || n>1250-base || u>1024 || !groups || groups>3 || p+12*n+8*u+16*groups>len)return 0;
+    for(unsigned i=0;i<n;i++,p+=12){
+        Point v={real32(t+p),real32(t+p+4),real32(t+p+8)};
+        if(!(fabsf(v.x)<2 && fabsf(v.y)<2 && fabsf(v.z)<2))return 0;
+        if(part==2)v.x=-v.x;
+        rest_pose[base+i]=v;limb[base+i]=part;
+    }
+    unsigned table=p+8*u;
+    p=table+16*groups;
+    for(unsigned g=0;g<groups;g++){
+        unsigned nf=le(t+table+16*g);
+        if(nf>2400-actor.f || nf*20>len-p)return 0;
+        for(unsigned j=0;j<nf;j++,p+=20){
+            unsigned short *f=actor.tri[actor.f];
+            for(int k=0;k<3;k++){
+                unsigned v=word(t+p+2*k);
+                if(v>=n)return 0;
+                f[k]=base+v;
+            }
+            Point a=rest_pose[f[0]],b=rest_pose[f[1]],c=rest_pose[f[2]];
+            float x=(b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y);
+            float y=(b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z);
+            float z=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+            float shade=.58f+.42f*fabsf(.36f*x-.48f*y+.8f*z)/sqrtf(x*x+y*y+z*z+1e-14f);
+            unsigned color=0xff000000;
+            for(int h=0;h<24;h+=8)color|=(unsigned)(((colors[part][g]>>h)&255)*shade)<<h;
+            paint[actor.f++]=color;
+        }
+    }
+    actor.n+=n;return 1;
+}
+static void pose_player(Walker w,float facing,float phase,float speed){
+    float s=sinf(facing),c=cosf(facing),stride=sinf(phase)*speed,lift=cosf(phase)*speed;
+    for(int i=0;i<actor.n;i++){
+        Point a=rest_pose[i];int k=limb[i];
+        if(k==1 || k==2){
+            float sign=k==1?1:-1;
+            a.x+=sign*.135f;a.y+=sign*.22f*stride+.10f;a.z+=-.30f+.16f*larger(0,sign*lift);
+        }else{
+            a.z+=.04f*fabsf(lift);
+            if(k==5 || k==7){
+                float sign=k==5?1:-1;
+                a.x+=sign*.35f;a.y-=sign*.18f*stride;a.z+=.27f;
+            }
+        }
+        actor.v[i]=(Point){w.x-1.1f*(a.x*c+a.y*s),w.y+1.1f*(a.x*s-a.y*c),w.z+1.1f*(a.z+.44f)};
+    }
+}
 static Walker shots[3];
 static int shot_count;
 typedef struct {float left,right,bottom,top;} Bounds;
-static Bounds walls[5][1650];
+static Bounds walls[5][2400];
 static void wall_bounds(void){
     for(int j=1;j<part_count;j++){
         RoomPart *m=room+j;
@@ -69,7 +132,9 @@ static void wall_bounds(void){
     }
 }
 static int load_cell(void){
-    shot_count=0;
+    shot_count=0;actor_ready=show_actor=actor.n=actor.f=0;
+    const int pieces[]={956,973,973,989,1010,1029,1042,1141};
+    int loaded_parts=0;
     Byte h[84],refs[88];
     if(entries[1001].key!=0xdb001435 || entries[1002].key!=0xff001435 ||
        !inspect(1001,h) || le(h)<88 || !readat(entries[1001].pos+4,refs,88))return 0;
@@ -84,6 +149,10 @@ static int load_cell(void){
         unsigned len=le(bank+p);p+=4;
         if(len>used-p)break;
         if(!i && (len!=88 || memcmp(refs,bank+p,88)))break;
+        while(loaded_parts<8 && i==pieces[loaded_parts]){
+            if(!piece(bank+p,len,loaded_parts))break;
+            loaded_parts++;
+        }
         for(int j=0;j<5;j++)if(i==objects[j]){
             if(len<86 || memcmp(bank+p,".gao",4))goto finish;
             for(int k=0;k<16;k++){
@@ -123,7 +192,7 @@ static int load_cell(void){
     }
 finish:
     free(bank);bank=NULL;
-    part_count=loaded;wall_bounds();have_tiles=textured=loaded>=2 && cache_tiles();
+    actor_ready=loaded_parts==8;part_count=loaded;wall_bounds();have_tiles=textured=loaded>=2 && cache_tiles();
     return loaded>=2;
 }
 static int ground(float x,float y,float *z){
@@ -198,7 +267,7 @@ static void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int mat){
             if(u<-.00001f || v<-.00001f || u+v>1.00001f)continue;
             float z=a.z+u*(b.z-a.z)+v*(c.z-a.z);
             if(z>cell_depth[y][x]){cell_depth[y][x]=z;unsigned col=color;
-                if(textured){
+                if(textured && mat!=255){
                     float scale_uv=128.f/z;
                     int tx=(int)((ua+u*ub+v*uc)*scale_uv+8192)&127;
                     int ty=(int)((va+u*vb+v*vc)*scale_uv+8192)&127;
@@ -213,9 +282,10 @@ static void fill_tri(Point a,Point b,Point c,unsigned color,UV *uv,int mat){
 static void draw_cell(Walker w){
     memset(cell_depth,0,sizeof cell_depth);
     float s=sinf(w.yaw),c=cosf(w.yaw),sp=sinf(w.pitch),cp=cosf(w.pitch);
-    for(int j=0;j<part_count;j++){
-        RoomPart *m=room+j;
-        static Point view[904];
+    for(int j=0;j<part_count+show_actor;j++){
+        int player=j==part_count;
+        RoomPart *m=player?&actor:room+j;
+        static Point view[1250];
         for(int i=0;i<m->n;i++){
             Point p=m->v[i];
             float x=p.x-w.x,y=p.y-w.y,z=p.z-w.z-1.6f,f=x*s+y*c;
@@ -236,19 +306,34 @@ static void draw_cell(Walker w){
             }
             if(k<3)continue;
             unsigned color=0xff000000;
-            for(int ch=0;ch<24;ch+=8){
+            if(player)color=paint[i];else for(int ch=0;ch<24;ch+=8){
                 int sum=0;
                 for(int h=0;h<3;h++)sum+=(m->rgb[f[h]]>>ch)&255;
                 color|=bound(10+sum/2,255)<<ch;
             }
-            fill_tri(poly[0],poly[1],poly[2],color,uv,m->mat[i]);
-            if(k==4)fill_tri(poly[0],poly[2],poly[3],color,(UV[]){uv[0],uv[2],uv[3]},m->mat[i]);
+            fill_tri(poly[0],poly[1],poly[2],color,uv,player?255:m->mat[i]);
+            if(k==4)fill_tri(poly[0],poly[2],poly[3],color,(UV[]){uv[0],uv[2],uv[3]},player?255:m->mat[i]);
         }
     }
     for(int y=0;y<CH;y++)for(int x=0;x<CW;x++){
         unsigned col=cell_depth[y][x]?cell_pixel[y][x]:0xff553526;
         stage[2*y][2*x]=stage[2*y][2*x+1]=stage[2*y+1][2*x]=stage[2*y+1][2*x+1]=col;
     }
+}
+// Keep the camera inside the sampled floor and shorten its arm near walls.
+static Walker follow_player(Walker w){
+    Walker cam=w;
+    float s=sinf(w.yaw),c=cosf(w.yaw),dist=0;
+    for(int i=1;i<=16;i++){
+        float d=i*.20f,x=w.x-d*s,y=w.y-d*c,z;
+        if(!ground(x,y,&z) || blocked(x,y,w.z+1.35f))break;
+        dist=d;
+    }
+    if(dist<1.0f){show_actor=0;return cam;}
+    cam.x-=s*dist;cam.y-=c*dist;
+    cam.pitch=smaller(.18f,larger(-.85f,w.pitch-.24f));
+    cam.z=w.z-.65f-dist*tanf(cam.pitch);
+    return cam;
 }
 #ifdef VITA_TEST
 static void cell_view(void){
@@ -257,9 +342,11 @@ static void cell_view(void){
        fb.width!=960 || fb.height!=544 || fb.pitch<960 || fb.pixelformat || !load_cell()){
         say("Cell unavailable\n");sceKernelDelayThread(1200000);return;
     }
-    Walker start={-1,-3,0,0,0};
+    Walker start={-1,-1,0,0,0};
     if(!ground(start.x,start.y,&start.z))return;
     Walker w=start;
+    int third=actor_ready;
+    float facing=0,phase=0,speed=0;
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     unsigned prev=buttons(),last=sceKernelGetProcessTimeLow(),window=last;
     int shot=-1,hud=1,frames=0,fps=0;
@@ -268,10 +355,11 @@ static void cell_view(void){
         if(sceCtrlPeekBufferPositive(0,&pad,1)<=0){sceKernelDelayThread(10000);continue;}
         unsigned key=pad.buttons&~prev;prev=pad.buttons;
         if(key&SCE_CTRL_CIRCLE)break;
+        if((key&SCE_CTRL_RTRIGGER) && actor_ready){third=!third;shot=-1;w.pitch=0;}
         if((key&SCE_CTRL_SQUARE) && have_tiles)textured=!textured;
         if(key&SCE_CTRL_SELECT)hud=!hud;
         if(key&SCE_CTRL_TRIANGLE)shot=shot+1>=shot_count?-1:shot+1;
-        if(key&SCE_CTRL_CROSS){w=start;shot=-1;}
+        if(key&SCE_CTRL_CROSS){w=start;shot=-1;facing=phase=speed=0;}
         unsigned now=sceKernelGetProcessTimeLow();
         float dt=smaller(.05f,(now-last)*.000001f);last=now;
         if(now-window>=1000000){fps=frames*1000000u/(now-window);frames=0;window=now;}
@@ -279,19 +367,27 @@ static void cell_view(void){
         w.yaw+=axis(pad.rx)*dt*2.4f;
         w.pitch=smaller(1.45f,larger(-1.45f,w.pitch-axis(pad.ry)*dt*1.9f));
         float dx=axis(pad.lx),dy=-axis(pad.ly);
+        float ox=w.x,oy=w.y;
         if(dx || dy){
             float step=dt*2.8f/larger(1,sqrtf(dx*dx+dy*dy)),s=sinf(w.yaw),c=cosf(w.yaw);
             walk_to(&w,w.x+step*(dx*c+dy*s),w.y);
             walk_to(&w,w.x,w.y+step*(dy*c-dx*s));
         }
+        float mx=w.x-ox,my=w.y-oy,d=sqrtf(mx*mx+my*my);
+        if(d>.0001f)facing=atan2f(mx,my);
+        phase=fmodf(phase+d*5.2f,6.283185f);
+        speed=smaller(1,d/larger(.0001f,dt*2.8f));
         }
-        draw_cell(shot<0?w:shots[shot]);
+        show_actor=third && shot<0;
+        Walker camera=shot>=0?shots[shot]:show_actor?follow_player(w):w;
+        if(show_actor)pose_player(w,facing,phase,speed);
+        draw_cell(camera);
         if(hud){
             char label[80];
-            snprintf(label,sizeof label,"GLADIATOR CACHOT   /   0.13   /   %d FPS   /   %s   /   %d PARTS",fps,textured?"TEX":"FLAT",part_count);
+            snprintf(label,sizeof label,"GLADIATOR CACHOT   /   0.14   /   %d FPS   /   %s   /   %s",fps,textured?"TEX":"FLAT",shot>=0?"CAM":show_actor?"THIRD":"FIRST");
             box(0,0,DW,16,INK);caption(-1,4,1,ICE,label);
             box(0,256,DW,16,INK);
-            caption(-1,260,1,WHITE,"L MOVE  R LOOK  X RESET  SQUARE TEX  TRIANGLE CAM  SELECT HUD  O MENU");
+            caption(-1,260,1,WHITE,"STICKS MOVE LOOK   R VIEW   X RESET   SQUARE TEX   TRIANGLE CAM   O MENU");
         }
         present(&fb);frames++;
     }
