@@ -1,18 +1,27 @@
 # Rayman Raving Rabbids • PS Vita recompilation experiment
 
-**0.06 previews 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
+**0.07 previews 3D meshes, textures and sound from the Steam archive. Gameplay is unavailable.**
 The Vita reads your own Rayman4.bf directly. No commercial data is bundled.
 
 ## Install
 
-1. Install RRR-Test-0.06.vpk with VitaShell over 0.05 (title ID RRRV00001).
+1. Install RRR-Test-0.07.vpk with VitaShell over 0.06 (title ID RRRV00001).
 2. Place the extracted file at `ux0:data/rrr_data/Rayman4.bf`. The tested file has 852037632 bytes and CRC32 6102E90B. No video, EXE, DLL or additional data is needed on Vita.
 3. Launch RRR Recomp Test. The model viewer opens automatically. Press Circle to return to the archive and Cross on entry 171 to reopen it. Entry 168 still opens the logo.
+
+## Performance in 0.07
+
+Adaptive mode starts enabled. While orbiting or zooming, it draws 272 × 232 pixels and doubles them to fill the same viewport. Releasing both sticks restores 544 × 464 detail. Models 1–3 also skip back-facing triangles during adaptive motion, which can affect small details. Full mode keeps the original resolution and both faces throughout.
+
+Hold the left stick for at least one second. Motion FPS averages completed frames over at least half a second including display waits and copies. The last measurement stays visible at rest. Press Select in the model viewer and repeat to compare modes. Camera movement uses elapsed time with a 100 ms cap.
+
+The active texture is expanded once per change into a cache of up to 1 MiB. The build uses speed optimization. Full mode matched 28 host reference frames from 0.06. The Vita frame rate is unverified.
 
 ## Model viewer
 
 | Control | Action |
 | --- | --- |
+| Select | Switch adaptive and full resolution |
 | Left stick | Orbit and tilt |
 | Right stick up/down | Zoom |
 | Left / Right | Cycle seven body meshes, including detail variants |
@@ -25,7 +34,7 @@ The native C software renderer uses a 544 × 464 viewport inside the Vita displa
 
 Texture choices from bank 185 are manual previews. The eye geometry is original. The blue iris effect is procedural. Unresolved costume materials on bodies 4, 5 and 7 and all of body 6 use matte shading. Some components can intersect. This viewer does not run the original game loop.
 
-Host tests exercised all seven bodies across four camera and texture settings with address and undefined behavior sanitizers. Vita testing of the model viewer is pending.
+Host tests exercised all seven bodies across four camera and texture settings with address and undefined behavior sanitizers. The 0.06 viewer ran on hardware with reported slow rotation.
 
 ## Archive controls
 
