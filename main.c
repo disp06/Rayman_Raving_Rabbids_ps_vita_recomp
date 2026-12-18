@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "lifted.h"
+#include "engine/runtime.h"
 #ifdef VITA_TEST
 #include <psp2/ctrl.h>
 #include <psp2/kernel/threadmgr.h>
@@ -191,13 +192,20 @@ int main(int argc,char **argv) {
 #ifdef VITA_TEST
     psvDebugScreenInit();
 #endif
-    say("RRR  /  Archive browser  0.16\n");
+    say("RRR  /  Archive browser  0.17\n");
     volatile uint32_t x=UINT32_MAX;
-    int ok=1;
+    unsigned returned;
+    int ok=probe_guest(&returned);
+    say("JADE 0.17   %u emitted   %u synthetic returns   %u unresolved\n",
+        (unsigned)TARGET_COUNT,returned,TARGET_COUNT-returned);
+    say("Arithmetic and memory checks %s\n",ok?"PASS":"FAIL");
+#ifdef VITA_TEST
+    sceKernelDelayThread(2500000);
+#endif
     for(int i=0;i<4096;i++) { ok &= test(x); x=x*1664525u+1013904223u; }
     archive=fopen(ROOT "Rayman4.bf","rb");
     if(!ok || !index_archive()) {
-        say("Startup check failed. Verify " ROOT "Rayman4.bf\nSTART exits\n");
+        say("Check translator tests and " ROOT "Rayman4.bf\nSTART exits\n");
 #ifdef VITA_TEST
         while(!(buttons()&SCE_CTRL_START)) sceKernelDelayThread(50000);
 #endif
@@ -212,8 +220,8 @@ int main(int argc,char **argv) {
     for(;;) {
         if(dirty) {
             type=inspect(i,b);
-            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.16\033[0m\n\n");
-            say("Rayman4.bf    |    2535 entries    |    9 functions passed\n\n");
+            say("\033[2J\033[1;1H\033[36mRRR    /    ARCHIVE EXPLORER      0.17\033[0m\n\n");
+            say("Rayman4.bf    |    2535 entries    |    9 legacy tests passed\n\n");
             for(int j=i-3;j<=i+3;j++) {
                 if(j<0 || j>=COUNT) {say("\n");continue;}
                 say("%s%d   %s\033[0m\n",j==i?"\033[33m> ":"  ",j,entries[j].name);
